@@ -93,6 +93,26 @@ async function main() {
     return;
   }
 
+  // --- Пульс: если публикаций нет двое суток — сказать владельцу (не чаще раза в сутки) ---
+  const DAY = 86400000;
+  if (!state.last_publish_at) { state.last_publish_at = new Date().toISOString(); dirty = true; }
+  const sincePub = Date.now() - Date.parse(state.last_publish_at);
+  const sinceAlert = state.last_alert_at ? Date.now() - Date.parse(state.last_alert_at) : Infinity;
+  if (sincePub > 2 * DAY && sinceAlert > DAY) {
+    state.last_alert_at = new Date().toISOString(); dirty = true;
+    const days = Math.floor(sincePub / DAY);
+    log("пульс: публикаций нет " + days + " дн.");
+    await notify("Пульс канала: публикаций нет уже " + days + " дн. Последняя — " + String(state.last_publish_at).slice(0, 16).replace("T", " ") + " UTC. Стоит заглянуть в Actions.");
+    save();
+  }
+
+  // --- Пауза после серии неудач: слот не закрываем, но и модель не дёргаем каждые 15 минут ---
+  if (state.cooldown_until && Date.now() < Date.parse(state.cooldown_until)) {
+    log("пауза после серии неудач до " + state.cooldown_until);
+    save();
+    return;
+  }
+
   const zhForm = (cfg.zhzhgiss && cfg.zhzhgiss.person) || "";
   const mkExpertise = (p) => {
     const t = {
@@ -260,8 +280,15 @@ async function main() {
   if (errors.length) {
     const n = (state.failures[task.key] || 0) + 1;
     state.failures[task.key] = n; dirty = true;
-    await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
-    if (n >= 2) { consume(task); await notify("Задача " + task.key + " пропущена после двух неудач."); }
+    // Черновик с ошибками присылаем один раз, чтобы не спамить четыре раза подряд.
+    if (n === 1) await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
+    // После четырёх неудач — пауза, но слот НЕ закрываем: пост всё ещё нужен.
+    if (n >= 4) {
+      delete state.failures[task.key];
+      state.cooldown_until = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
+      dirty = true;
+      await notify("4 неудачи подряд (" + task.key + "). Пауза 6 часов, слот не закрываю — попробую снова.");
+    }
     save();
     return;
   }
@@ -278,6 +305,8 @@ async function main() {
   }
 
   delete state.failures[task.key];
+  state.last_publish_at = new Date().toISOString();
+  delete state.last_alert_at;
   consume(task);
   save();
   log("опубликовано:", task.type, task.key, "длина", gate.len);
