@@ -1,0 +1,51 @@
+name: channel-post
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto | expertise | video | digest | feature | meme"
+        required: false
+        default: "auto"
+        type: choice
+        options: [auto, expertise, video, digest, feature, meme]
+      topic:
+        description: "Свободный текст (необязательно)"
+        required: false
+        type: string
+
+concurrency:
+  group: channel-post
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run bot
+        run: node src/main.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+          MODE: ${{ github.event.inputs.mode || 'auto' }}
+          TOPIC: ${{ github.event.inputs.topic || '' }}
+      - name: Commit state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "state: autopost"
+            git pull --rebase --autostash
+            git push
+          fi

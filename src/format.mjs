@@ -1,0 +1,136 @@
+// format.mjs — разметка, эмодзи и гейты качества. Без внешних зависимостей.
+
+const EMOJI_SEQ = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2}|[#0-9]\uFE0F\u20E3/gu;
+
+export function countEmoji(text) {
+  return (text.match(EMOJI_SEQ) || []).length;
+}
+
+export function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function htmlToPlain(html) {
+  return String(html)
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+}
+
+// Простая разметка модели -> Telegram HTML. Порядок по ТЗ: экранировать всё, потом вернуть разметку.
+export function convert(raw) {
+  const errors = [];
+  let text = String(raw).replace(/\r/g, "").trim();
+
+  // Защищаем @упоминания и слова с внутренним подчёркиванием (Zhelezny_dnevnik43 и т.п.)
+  const saved = [];
+  text = text.replace(/@[A-Za-z0-9_]+|[A-Za-zА-Яа-яЁё0-9]+(?:_[A-Za-zА-Яа-яЁё0-9]+)+/g, (m) => {
+    saved.push(m);
+    return "\u0000" + (saved.length - 1) + "\u0000";
+  });
+
+  text = escapeHtml(text);
+  text = text.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  text = text.replace(/_([^_\n]+)_/g, "<i>$1</i>");
+
+  const out = [];
+  let inQ = false;
+  for (const line of text.split("\n")) {
+    const m = /^&gt;\s?(.*)$/.exec(line);
+    if (m) {
+      if (!inQ) { out.push("<blockquote>"); inQ = true; }
+      out.push(m[1]);
+    } else {
+      if (inQ) { out.push("</blockquote>"); inQ = false; }
+      out.push(line);
+    }
+  }
+  if (inQ) out.push("</blockquote>");
+  text = out.join("\n");
+
+  // Непарные маркеры = ошибка генерации (проверяем ДО возврата защищённых слов)
+  if (text.includes("**")) errors.push("непарный маркер **");
+  else if (text.includes("*")) errors.push("одиночная звёздочка *");
+  if (text.includes("_")) errors.push("непарный маркер _");
+
+  text = text.replace(/\u0000(\d+)\u0000/g, (_, i) => saved[Number(i)]);
+  text = text.replace(/\n{3,}/g, "\n\n").trim();
+  return { html: text, errors };
+}
+
+// Гейты по ТЗ. raw — текст модели, finalHtml — готовый пост со ссылками от скрипта.
+export function runGates(raw, finalHtml, task, people) {
+  const errors = [];
+  const low = raw.toLowerCase();
+
+  const conv = convert(raw);
+  errors.push(...conv.errors);
+  if (/<\/?[a-z][^>]*>/i.test(raw)) errors.push("HTML-теги в тексте модели");
+  if (/\[[^\]\n]*\]\([^)\n]*\)/.test(raw)) errors.push("markdown-ссылка");
+  if (/^\s{0,3}#{1,6}(?:\s|$)/m.test(raw)) errors.push("заголовок #");
+  if (/^\s*-{3,}\s*$/m.test(raw)) errors.push("горизонтальная линия");
+
+  if (/https?:\/\/|www\./i.test(raw) || /\b[a-z0-9-]+\.(?:ru|com|org|net|io|me|be|tv|app|dev|gl|ly|co|su|info|рф)(?:[\/\s.,;:!?)]|$)/i.test(raw))
+    errors.push("ссылка в тексте модели (ссылки добавляет только скрипт)");
+
+  const atAll = (raw.match(/@/g) || []).length;
+  const atOk = (raw.match(/@Zhelezny_dnevnik43(?![A-Za-z0-9_])/g) || []).length;
+  if (atAll !== atOk) errors.push("посторонний @");
+
+  const nB = (finalHtml.match(/<b>/g) || []).length;
+  const nI = (finalHtml.match(/<i>/g) || []).length;
+  const nQ = (finalHtml.match(/<blockquote>/g) || []).length;
+  if (nB > 3) errors.push("жирных фрагментов больше 3");
+  if (nI > 1) errors.push("курсива больше 1");
+  if (nQ > 1) errors.push("цитат больше 1");
+
+  const nE = countEmoji(raw);
+  if (nE < 1) errors.push("нет эмодзи (нужен хотя бы 1)");
+  if (nE > task.emojiMax) errors.push("эмодзи " + nE + " > " + task.emojiMax);
+
+  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+  const bullets = lines.filter((l) => l.startsWith("•"));
+  const anyList = lines.filter((l) => /^(?:[•\-–*]|\d+[.)])\s+/.test(l));
+  if (task.type === "digest") {
+    if (anyList.length !== bullets.length) errors.push("в дайджесте маркер только •");
+    if (bullets.length !== task.items.length) errors.push("пунктов " + bullets.length + ", нужно " + task.items.length);
+    const nonB = lines.filter((l) => !l.startsWith("•"));
+    if (nonB.length !== 1) errors.push("вступление — одна строка, без хвостов");
+    if (lines[0] && lines[0].startsWith("•")) errors.push("сначала вступление, потом пункты");
+  } else if (anyList.length) {
+    errors.push("списки разрешены только в дайджесте");
+  }
+
+  for (const w of ["революц", "уникальн", "инновацион"]) if (low.includes(w)) errors.push("запрещённое слово: " + w);
+  if (/не\s+[^,.\n]{1,40},\s+а\s/.test(low)) errors.push("конструкция «не X, а Y»");
+  if (low.includes("друзь")) errors.push("«друзья»");
+  if (/подпис(?:ывай|ись|аться)/.test(low)) errors.push("призыв подписаться");
+  if (task.noExclaim && raw.includes("!")) errors.push("восклицательный знак");
+  if (task.spoilerCheck && /оказалось|доказал|выяснил|итог/.test(low)) errors.push("спойлер в видео-посте");
+
+  if (task.mustInclude && !raw.includes(task.mustInclude)) errors.push("нет обязательной фразы: " + task.mustInclude);
+  if (task.authorForm) {
+    if (!people.includes(task.authorForm)) errors.push("автора нет в people.md: " + task.authorForm);
+    if (!raw.includes(task.authorForm)) errors.push("нет точной формы автора из people.md");
+  }
+
+  if (task.checkNumbers) {
+    const nums = raw.match(/\d+(?:[.,]\d+)?/g) || [];
+    for (const n of nums) {
+      const key = n.replace(",", ".");
+      const alt = /^\d+$/.test(key) ? String(Number(key)) : key;
+      if (!task.numbers.has(key) && !task.numbers.has(alt)) errors.push("число не из источника: " + n);
+    }
+  }
+
+  if (task.featureWords) {
+    for (const w of task.featureWords) {
+      const stem = w.toLowerCase().slice(0, 5);
+      if (!low.includes(stem)) errors.push("в посте нет слова функции: " + w);
+    }
+  }
+
+  const len = Array.from(htmlToPlain(finalHtml)).length;
+  if (len < task.lenMin || len > task.lenMax) errors.push("длина " + len + ", нужно " + task.lenMin + "–" + task.lenMax);
+
+  return { ok: errors.length === 0, errors, len };
+}
