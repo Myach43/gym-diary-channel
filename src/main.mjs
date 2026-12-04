@@ -109,7 +109,7 @@ async function main() {
     const description = stripLinks(v.e.description);
     return {
       type: "video", key: "yt:" + v.e.videoId, sourceText: title + "\n" + description,
-      link: v.url, authorForm: v.ch.person + " из «" + v.ch.channel + "»",
+      link: v.url, authorForm: v.ch.person, weekSlot: "video",
       mustInclude: "вышло новое видео",
       channel: v.ch.channel, person: v.ch.person, title, description,
       numbers: numsOf(v.e.title + " " + v.e.description),
@@ -145,10 +145,11 @@ async function main() {
     checkNumbers: true, emojiMax: 2, lenMin: 400, lenMax: 1200,
   });
 
-  const digestDue = (day === 0 && hh >= 19) || (day === 1 && hh < 12);
-  const bloggersDue = (day === 3 && hh >= 19) || (day === 4 && hh < 12); // чт 19:00, добор утром пт
-  const featureDue = (day === 2 && hh >= 19) || (day === 3 && hh < 12);
-  const fridayDue = (day === 4 && hh >= 19) || (day === 5 && hh < 12);
+  // Слот целится в 19:00 своего дня; если день пропущен — добирается весь следующий день.
+  const digestDue = (day === 0 && hh >= 19) || day === 1;
+  const bloggersDue = (day === 3 && hh >= 19) || day === 4;
+  const featureDue = (day === 2 && hh >= 19) || day === 3;
+  const fridayDue = (day === 4 && hh >= 19) || day === 5;
 
   // --- Выбор одной задачи. Приоритет: экспертиза > видео > блогеры > дайджест > функция > пятница ---
   let task = null;
@@ -171,9 +172,16 @@ async function main() {
     if (manual && topic) channels = channels.filter((c) => c.handle.replace(/^@/, "").toLowerCase() === topic.replace(/^@/, "").toLowerCase());
     const r = await getNewVideos(state, channels);
     if (r.changed) dirty = true;
+    // Видео — не больше одного в неделю. Если слот занят, просто сдвигаем отметку,
+    // чтобы через неделю не вышел ролик недельной давности.
+    const slotFree = manual ? mode === "video" : state.weeks.video !== weekKey;
     for (const v of r.fresh) {
-      const form = v.ch.person + " из «" + v.ch.channel + "»";
-      if (!people.includes(form)) { log("нет в people.md: " + form); continue; }
+      if (!slotFree) {
+        state.last_video_id[v.key] = { id: v.e.videoId, published: v.e.published };
+        dirty = true;
+        continue;
+      }
+      if (!people.includes(v.ch.person)) { log("нет в people.md: " + v.ch.person); continue; }
       task = mkVideo(v); break;
     }
     if (manual && mode === "video" && !task) await notify("Новых видео нет (или имя блогера не добавлено в people.md).");

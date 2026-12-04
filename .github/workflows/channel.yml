@@ -26,26 +26,74 @@ permissions:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # GitHub-крон у публичных репо срабатывает непредсказуемо (бывало 1 запуск за 17 ч).
+    # Поэтому один запуск не «выстрелил и умер», а живёт до ~5 часов и проверяет слот
+    # каждые 15 минут. Следующие запуски стоят в очереди и подхватывают эстафету.
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
       - name: Run bot
-        run: node src/main.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           TOPIC: ${{ github.event.inputs.topic || '' }}
-      - name: Commit state
         run: |
+          set -u
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state.json
-          if ! git diff --cached --quiet; then
-            git commit -m "state: autopost"
-            git pull --rebase --autostash
-            git push
-          fi
+
+          sync_state() {
+            git pull --rebase --autostash origin main >/dev/null 2>&1 || true
+          }
+
+          commit_state() {
+            git add state.json
+            if git diff --cached --quiet; then return 0; fi
+            git commit -q -m "state: autopost"
+            if ! git push -q origin HEAD:main; then
+              sync_state
+              git push -q origin HEAD:main || echo "state не отправлен — уйдёт со следующим коммитом"
+            fi
+          }
+
+          START=$(date +%s)
+          MAX=17400   # 4 ч 50 мин на один запуск
+          i=0
+
+          while :; do
+            i=$((i+1))
+            E=$(( $(date -u +%s) + 10800 ))   # epoch МСК = UTC+3, без tzdata
+            H=$(( (E / 3600) % 24 ))
+            if [ "$H" -ge 22 ] || [ "$H" -lt 9 ]; then
+              echo "тихие часы МСК — цикл завершён"
+              break
+            fi
+            if [ $(( $(date +%s) - START )) -ge "$MAX" ]; then
+              echo "лимит времени запуска — цикл завершён"
+              break
+            fi
+
+            S=$(( E % 86400 ))
+            printf '=== итерация %d, %02d:%02d МСК ===\n' "$i" $(( S / 3600 )) $(( (S % 3600) / 60 ))
+            sync_state
+            node src/main.mjs || echo "main.mjs завершился с ошибкой — цикл продолжается"
+            commit_state
+
+            # Ручной режим — один проход, без ожидания.
+            if [ "${MODE:-auto}" != "auto" ]; then
+              echo "ручной режим ${MODE} — один проход"
+              break
+            fi
+
+            sleep 900
+          done
+
+          echo "=== цикл закончен, итераций: $i ==="

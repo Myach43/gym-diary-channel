@@ -98,12 +98,20 @@ export function runGates(raw, finalHtml, task, people) {
   const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
   const bullets = lines.filter((l) => l.startsWith("•"));
   const anyList = lines.filter((l) => /^(?:[•\-–*]|\d+[.)])\s+/.test(l));
+
+  // Запрещённые зачины: анонс вместо ставки.
+  if (task.type !== "video" && lines.length) {
+    const first = lines[0].toLowerCase();
+    for (const b of ["что публиковали", "в последние дни", "расскажу о", "сегодня поговорим", "давайте разбер", "хочу рассказать"])
+      if (first.startsWith(b)) errors.push("запрещённый зачин: " + b);
+  }
+
   if (task.type === "digest" || task.type === "bloggers") {
     if (anyList.length !== bullets.length) errors.push("маркер только •");
     if (bullets.length !== task.items.length) errors.push("пунктов " + bullets.length + ", нужно " + task.items.length);
-    const nonB = lines.filter((l) => !l.startsWith("•"));
-    if (nonB.length !== 1) errors.push("вступление — одна строка, без хвостов");
     if (lines[0] && lines[0].startsWith("•")) errors.push("сначала вступление, потом пункты");
+    // Финальный вердикт отдельной строкой после пунктов.
+    if (lines.length && lines[lines.length - 1].startsWith("•")) errors.push("нужен финальный вердикт отдельной строкой");
   } else if (anyList.length) {
     errors.push("списки разрешены только в дайджесте и подборке блогеров");
   }
@@ -127,7 +135,10 @@ export function runGates(raw, finalHtml, task, people) {
   if (task.mustInclude && !raw.includes(task.mustInclude)) errors.push("нет обязательной фразы: " + task.mustInclude);
   if (task.authorForm) {
     if (!people.includes(task.authorForm)) errors.push("автора нет в people.md: " + task.authorForm);
-    if (!raw.includes(task.authorForm)) errors.push("нет точной формы автора из people.md");
+    else if (task.type === "video") {
+      // В видео имя стоит в родительном падеже («У Владимира Олефиренко»), точная форма не совпадёт.
+      if (!low.includes(nameStem(task.authorForm))) errors.push("нет имени автора в тексте: " + task.authorForm);
+    } else if (!raw.includes(task.authorForm)) errors.push("нет точной формы автора из people.md");
   }
 
   if (task.checkNumbers) {

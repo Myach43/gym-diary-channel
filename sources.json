@@ -2,7 +2,11 @@
   "channel_chat_id": "-1005699166415",
   "app_url": "https://myach43.github.io/gym-diary/zhelezny_dnevnik.html",
   "zhzhgiss": { "person": "Никита из «ЖЖГИСЬ»" },
-  "youtube": [],
+  "youtube": [
+    { "handle": "@Theolefirenko", "channel": "Vladimir Olefirenko", "person": "Владимир Олефиренко" },
+    { "handle": "@veryomina", "channel": "ВЕРЬЁМИНА - здоровье и фитнес", "person": "Антонина Верьёмина" },
+    { "handle": "@IgorVoitenkoWorkout", "channel": "Игорь Войтенко", "person": "Игорь Войтенко" }
+  ],
   "_example_youtube": [
     { "handle": "@example", "channel": "Название канала", "person": "Имя" }
   ],
@@ -11,7 +15,6 @@
     "протеин качество лаборатория",
     "фитнес здоровье исследование"
   ],
-  "meme_queries": ["мем спортзал", "фитнес мем"],
   "bloggers": [
     { "handle": "@veryomina", "name": "Антонина Верьёмина", "telegram": "veryomina" },
     { "handle": "@Tulupavel", "name": "Павел Тулюпа", "telegram": "tulupavel_fit" },
