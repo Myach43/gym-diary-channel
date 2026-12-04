@@ -21,6 +21,23 @@ export async function fetchText(url, { tries = 3, waitMs = 60000, timeoutMs = 30
   throw last;
 }
 
+// Вырезаем ссылки из источника ДО промпта. Факты остаются, промо-хвосты уходят.
+export function stripLinks(text) {
+  let s = String(text || "");
+  s = s.replace(/https?:\/\/\S+/gi, " ");
+  s = s.replace(/\bwww\.\S+/gi, " ");
+  s = s.replace(/\b(?:t\.me|youtu\.be|youtube\.com|vk\.com|vkvideo\.ru|telegram\.me)\/\S*/gi, " ");
+  const SERVICE = /(?:youtube|ютуб|вк|vk|vkvideo|tiktok|тикток|telegram|телеграм|instagram|инстаграм)/gi;
+  const lines = s.split("\n")
+    .map((l) => l.replace(/[ \t]+/g, " ").trim())
+    .filter((l) => {
+      if (!/[\p{L}\p{N}]/u.test(l)) return false;
+      if (!/[\p{L}\p{N}]/u.test(l.replace(SERVICE, ""))) return false;
+      return true;
+    });
+  return lines.join("\n").replace(/\n{2,}/g, "\n").trim();
+}
+
 export function decodeEntities(s) {
   return String(s)
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -221,4 +238,107 @@ export async function getMemeMaterial(cfg, mskDateISO) {
   try { news = await gatherNews(cfg.meme_queries || ["мем спортзал", "фитнес мем"], 3); } catch { }
   if (!trendText && !news.length) return null;
   return { trendText, news };
+}
+
+// ---- Подборка «Что у блогеров» ----
+
+const FITNESS_WORDS = ["трениров", "упражнен", "подход", "зал", "штанг", "гантел", "турник", "брусь", "присед", "жим", "тяга", "кардио", "бег", "похуд", "вес", "масса", "мышц", "пресс", "растяжк", "гибкост", "питани", "белок", "калори", "рацион", "диет", "добавк", "протеин", "здоров", "сон", "восстановлен", "травм", "осанк", "шея", "спина", "колен"];
+export function isFitness(text) {
+  const low = String(text).toLowerCase();
+  return FITNESS_WORDS.some((w) => low.includes(w));
+}
+
+function fnv(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+
+// Свежие новости блогеров: YouTube + Telegram + Google News, окно 72ч -> 168ч.
+// Данные тянутся один раз за запуск, кэша между запусками нет.
+export async function getBloggerNews(state, bloggers, opts = {}) {
+  const seen = new Set(state.seen_blogger || []);
+  const idsBefore = JSON.stringify(state.yt_channel_ids || {});
+  const raw = [];
+
+  for (const b of bloggers || []) {
+    const name = b.name;
+    // а) YouTube: последние 15 видео, фитнес-фильтр по заголовку + описанию
+    try {
+      const cid = await resolveChannelId(b.handle, state);
+      const xml = await fetchText("https://www.youtube.com/feeds/videos.xml?channel_id=" + cid);
+      const entries = parseYouTubeRss(xml)
+        .filter((e) => e.published)
+        .sort((a, c) => Date.parse(c.published) - Date.parse(a.published))
+        .slice(0, opts.ytLimit || 15);
+      for (const e of entries) {
+        if (!isFitness(e.title + " " + e.description)) continue;
+        raw.push({
+          kind: "yt", name,
+          url: "https://youtu.be/" + e.videoId,
+          published: e.published,
+          text: stripLinks(e.title + " " + e.description.slice(0, 300)),
+          key: "yt:" + e.videoId,
+        });
+      }
+    } catch (err) { console.log("bloggers yt " + b.handle + ": " + err.message); }
+
+    // б) Telegram: если поле пустое — шаг пропускается без ошибки
+    if (b.telegram) {
+      const h = String(b.telegram).replace(/^@/, "");
+      try {
+        const posts = parseTgPage(await fetchText("https://t.me/s/" + h), h);
+        for (const p of posts) {
+          if (!p.date || !p.text || !isFitness(p.text)) continue;
+          raw.push({
+            kind: "tg", name,
+            url: "https://t.me/" + h + "/" + p.id,
+            published: p.date,
+            text: stripLinks(p.text).slice(0, 300),
+            key: "tg:" + h + ":" + p.id,
+          });
+        }
+      } catch (err) { console.log("bloggers tg " + h + ": " + err.message); }
+    }
+
+    // в) Google News: отдельный запрос по имени, только окно по дате
+    try {
+      const q = encodeURIComponent('"' + name.replace(/\([^)]*\)/g, "").trim() + '"');
+      const items = parseRssItems(await fetchText("https://news.google.com/rss/search?q=" + q + "&hl=ru&gl=RU&ceid=RU:ru"));
+      for (const it of items) {
+        const t = Date.parse(it.date);
+        if (!Number.isFinite(t)) continue;
+        raw.push({
+          kind: "news", name,
+          url: it.link,
+          published: new Date(t).toISOString(),
+          text: stripLinks(it.title),
+          key: "news:" + fnv(it.link + "|" + it.title),
+        });
+      }
+    } catch (err) { console.log("bloggers news " + name + ": " + err.message); }
+  }
+
+  const changed = JSON.stringify(state.yt_channel_ids || {}) !== idsBefore;
+
+  // Окно свежести + дедуп + не больше одного пункта на блогера + топ-5 от свежего к старому
+  const pick = (hours) => {
+    const cutoff = Date.now() - hours * 3600 * 1000;
+    const byKey = new Map();
+    for (const it of raw) {
+      const t = Date.parse(it.published);
+      if (!Number.isFinite(t) || t < cutoff) continue;
+      if (seen.has(it.key) || byKey.has(it.key)) continue;
+      byKey.set(it.key, it);
+    }
+    const all = [...byKey.values()].sort((a, c) => Date.parse(c.published) - Date.parse(a.published));
+    const perName = new Map();
+    for (const it of all) if (!perName.has(it.name)) perName.set(it.name, it);
+    return [...perName.values()].sort((a, c) => Date.parse(c.published) - Date.parse(a.published)).slice(0, 5);
+  };
+
+  let items = pick(72);
+  if (items.length < 3) items = pick(168);
+  if (items.length < 3) return { items: [], changed };
+  return { items, changed };
 }

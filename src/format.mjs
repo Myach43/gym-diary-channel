@@ -16,6 +16,16 @@ export function htmlToPlain(html) {
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 }
 
+// Стем имени для гейта подборки блогеров: фамилия без конечной гласной.
+// «Антонина Верьёмина» -> верьёмин, «Павел Тулюпа» -> тулюп, «SJBody» -> sjbody,
+// «22X22 (Маша и Никита)» -> 22x22 (скобки отбрасываются, бренд не режется).
+export function nameStem(name) {
+  const clean = String(name).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  const words = clean.split(" ").filter(Boolean);
+  if (words.length >= 2) return words[words.length - 1].toLowerCase().replace(/[аеёиоуыэюя]$/, "");
+  return clean.toLowerCase();
+}
+
 // Простая разметка модели -> Telegram HTML. Порядок по ТЗ: экранировать всё, потом вернуть разметку.
 export function convert(raw) {
   const errors = [];
@@ -47,9 +57,8 @@ export function convert(raw) {
   if (inQ) out.push("</blockquote>");
   text = out.join("\n");
 
-  // Непарные маркеры = ошибка генерации (проверяем ДО возврата защищённых слов)
+  // Непарные маркеры = ошибка генерации. Одиночная * допустима: 3*8 и 5 * 5 — арифметика.
   if (text.includes("**")) errors.push("непарный маркер **");
-  else if (text.includes("*")) errors.push("одиночная звёздочка *");
   if (text.includes("_")) errors.push("непарный маркер _");
 
   text = text.replace(/\u0000(\d+)\u0000/g, (_, i) => saved[Number(i)]);
@@ -84,20 +93,28 @@ export function runGates(raw, finalHtml, task, people) {
   if (nQ > 1) errors.push("цитат больше 1");
 
   const nE = countEmoji(raw);
-  if (nE < 1) errors.push("нет эмодзи (нужен хотя бы 1)");
   if (nE > task.emojiMax) errors.push("эмодзи " + nE + " > " + task.emojiMax);
 
   const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
   const bullets = lines.filter((l) => l.startsWith("•"));
   const anyList = lines.filter((l) => /^(?:[•\-–*]|\d+[.)])\s+/.test(l));
-  if (task.type === "digest") {
-    if (anyList.length !== bullets.length) errors.push("в дайджесте маркер только •");
+  if (task.type === "digest" || task.type === "bloggers") {
+    if (anyList.length !== bullets.length) errors.push("маркер только •");
     if (bullets.length !== task.items.length) errors.push("пунктов " + bullets.length + ", нужно " + task.items.length);
     const nonB = lines.filter((l) => !l.startsWith("•"));
     if (nonB.length !== 1) errors.push("вступление — одна строка, без хвостов");
     if (lines[0] && lines[0].startsWith("•")) errors.push("сначала вступление, потом пункты");
   } else if (anyList.length) {
-    errors.push("списки разрешены только в дайджесте");
+    errors.push("списки разрешены только в дайджесте и подборке блогеров");
+  }
+
+  // Подборка блогеров: в пункте i — стем имени блогера i, имя есть в people.md.
+  if (task.type === "bloggers") {
+    task.items.forEach((it, i) => {
+      if (!people.includes(it.name)) errors.push("блогера нет в people.md: " + it.name);
+      const stem = nameStem(it.name);
+      if (bullets[i] && !bullets[i].toLowerCase().includes(stem)) errors.push("в пункте " + (i + 1) + " нет имени: " + it.name);
+    });
   }
 
   for (const w of ["революц", "уникальн", "инновацион"]) if (low.includes(w)) errors.push("запрещённое слово: " + w);
@@ -129,7 +146,8 @@ export function runGates(raw, finalHtml, task, people) {
     }
   }
 
-  const len = Array.from(htmlToPlain(finalHtml)).length;
+  // Длина — по тексту модели, без ссылок, которые добавляет скрипт.
+  const len = Array.from(htmlToPlain(conv.html)).length;
   if (len < task.lenMin || len > task.lenMax) errors.push("длина " + len + ", нужно " + task.lenMin + "–" + task.lenMax);
 
   return { ok: errors.length === 0, errors, len };

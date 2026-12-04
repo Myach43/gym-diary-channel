@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto | expertise | video | digest | feature | meme"
+        description: "auto | expertise | video | digest | feature | meme | bloggers"
         required: false
         default: "auto"
         type: choice
-        options: [auto, expertise, video, digest, feature, meme]
+        options: [auto, expertise, video, digest, feature, meme, bloggers]
       topic:
         description: "Свободный текст (необязательно)"
         required: false

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { convert, runGates, escapeHtml } from "./format.mjs";
-import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getMemeMaterial } from "./sources.mjs";
+import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getMemeMaterial, getBloggerNews, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, callModel } from "./prompts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +51,7 @@ async function main() {
   state.queue_index = state.queue_index || 0;
   state.weeks = state.weeks || {};
   state.failures = state.failures || {};
+  state.seen_blogger = state.seen_blogger || [];
 
   const cfg = readJson("sources.json", {});
   if (cfg.app_url && !LINK_OK.test(cfg.app_url)) { log("app_url вне белого списка — убираю"); delete cfg.app_url; }
@@ -80,7 +81,7 @@ async function main() {
   const mskISO = m.toISOString().slice(0, 10);
   const weekKey = new Date(m.getTime() - day * 86400000).toISOString().slice(0, 10);
 
-  const known = ["auto", "expertise", "video", "digest", "feature", "meme"];
+  const known = ["auto", "expertise", "video", "digest", "feature", "meme", "bloggers"];
   const rawMode = (process.env.MODE || "auto").trim().toLowerCase();
   const mode = known.includes(rawMode) ? rawMode : "auto";
   const topic = (process.env.TOPIC || "").trim();
@@ -96,7 +97,7 @@ async function main() {
   const zhForm = (cfg.zhzhgiss && cfg.zhzhgiss.person) || "";
   const mkExpertise = (p) => {
     const t = {
-      type: "expertise", key: "tg:" + p.id, sourceText: p.text, date: p.date,
+      type: "expertise", key: "tg:" + p.id, sourceText: stripLinks(p.text), date: p.date,
       link: "t.me/zhzhgiss/" + p.id, mustInclude: "ЖЖГИСЬ",
       numbers: union(numsOf(p.text), numsOf(p.date)),
       checkNumbers: true, noExclaim: true, emojiMax: 2, lenMin: 400, lenMax: 1200,
@@ -104,15 +105,19 @@ async function main() {
     if (zhForm && people.includes(zhForm)) t.authorForm = zhForm;
     return t;
   };
-  const mkVideo = (v) => ({
-    type: "video", key: "yt:" + v.e.videoId, sourceText: v.e.title + "\n" + v.e.description,
-    link: v.url, authorForm: v.ch.person + " из «" + v.ch.channel + "»",
-    mustInclude: "вышло новое видео",
-    channel: v.ch.channel, person: v.ch.person, title: v.e.title, description: v.e.description,
-    numbers: numsOf(v.e.title + " " + v.e.description),
-    checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 350,
-    videoKey: v.key, published: v.e.published, videoId: v.e.videoId,
-  });
+  const mkVideo = (v) => {
+    const title = stripLinks(v.e.title);
+    const description = stripLinks(v.e.description);
+    return {
+      type: "video", key: "yt:" + v.e.videoId, sourceText: title + "\n" + description,
+      link: v.url, authorForm: v.ch.person + " из «" + v.ch.channel + "»",
+      mustInclude: "вышло новое видео",
+      channel: v.ch.channel, person: v.ch.person, title, description,
+      numbers: numsOf(v.e.title + " " + v.e.description),
+      checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 350,
+      videoKey: v.key, published: v.e.published, videoId: v.e.videoId,
+    };
+  };
   const mkDigest = async (extraQuery) => {
     const queries = extraQuery ? [extraQuery, ...(cfg.news_queries || [])] : (cfg.news_queries || []);
     const items = await gatherNews(queries, 5);
@@ -123,6 +128,12 @@ async function main() {
       checkNumbers: true, emojiMax: 1, lenMin: 200, lenMax: 1800,
     };
   };
+  // Числа из имён тоже разрешаем: иначе имя «22X22» само роняет пост на гейте чисел.
+  const mkBloggers = (items) => ({
+    type: "bloggers", key: "bloggers:" + weekKey, items, weekSlot: "bloggers",
+    numbers: union(numsOf(items.map((i) => i.text).join(" ")), numsOf(items.map((i) => i.name).join(" ")), small()),
+    checkNumbers: true, emojiMax: 1, lenMin: 300, lenMax: 1500,
+  });
   const mkFeature = (sec) => ({
     type: "feature", key: "feature:" + weekKey, sourceText: sec, title: secTitle(sec), weekSlot: "feature",
     numbers: union(numsOf(content.features), small(), new Set(["30"])),
@@ -140,16 +151,17 @@ async function main() {
     const src = (mat.trendText || "") + "\n" + mat.news.map((n) => n.title).join("\n");
     const link = mat.news[0] ? mat.news[0].link : "viralremix.org/tiktok-trends/" + mskISO;
     return {
-      type: "meme", key: "friday:" + weekKey, sourceText: src, link, weekSlot: "friday",
+      type: "meme", key: "friday:" + weekKey, sourceText: stripLinks(src), link, weekSlot: "friday",
       numbers: union(numsOf(src), small()), checkNumbers: true, emojiMax: 1, lenMin: 30, lenMax: 300,
     };
   };
 
   const digestDue = (day === 0 && hh >= 19) || (day === 1 && hh < 12);
+  const bloggersDue = (day === 3 && hh >= 19) || (day === 4 && hh < 12); // чт 19:00, добор утром пт
   const featureDue = (day === 2 && hh >= 19) || (day === 3 && hh < 12);
   const fridayDue = (day === 4 && hh >= 19) || (day === 5 && hh < 12);
 
-  // --- Выбор одной задачи (приоритет: экспертиза > видео > дайджест > функция > пятница) ---
+  // --- Выбор одной задачи. Приоритет: экспертиза > видео > блогеры > дайджест > функция > пятница ---
   let task = null;
 
   if (!manual || mode === "expertise") {
@@ -176,6 +188,20 @@ async function main() {
       task = mkVideo(v); break;
     }
     if (manual && mode === "video" && !task) await notify("Новых видео нет (или имя блогера не добавлено в people.md).");
+  }
+
+  if (!task && ((!manual && bloggersDue) || mode === "bloggers") && state.weeks.bloggers !== weekKey) {
+    const r = await getBloggerNews(state, cfg.bloggers || []);
+    if (r.changed) dirty = true;
+    if (r.items.length >= 3) task = mkBloggers(r.items);
+    else {
+      log("блогеры: мало свежих пунктов:", r.items.length);
+      const fk = "bloggers:none:" + weekKey;
+      if (!state.failures[fk]) {
+        state.failures[fk] = 1; dirty = true;
+        await notify("Мало свежих новостей блогеров (меньше 3 за неделю) — пост «Что у блогеров» пока не вышел.");
+      }
+    }
   }
 
   if (!task && ((!manual && digestDue) || mode === "digest") && state.weeks.digest !== weekKey)
@@ -230,6 +256,7 @@ async function main() {
     else if (t.weekSlot) {
       state.weeks[t.weekSlot] = weekKey;
       if (t.type === "feature" && queue.length) state.queue_index = (state.queue_index + 1) % queue.length;
+      if (t.type === "bloggers") state.seen_blogger = [...(state.seen_blogger || []), ...t.items.map((i) => i.key)].slice(-400);
     }
     dirty = true;
   }
@@ -269,12 +296,17 @@ function assemble(raw, t, cfg) {
   else if (t.type === "video") { final += "\n\n" + t.link; links.push(t.link); }
   else if (t.type === "meme" && t.link) { final += '\n\n<a href="' + escapeHtml(href(t.link)) + '">Источник</a>'; links.push(t.link); }
   else if ((t.type === "feature" || t.type === "tip") && cfg.app_url) { final += "\n\n" + cfg.app_url; links.push(cfg.app_url); }
-  else if (t.type === "digest") {
+  else if (t.type === "digest" || t.type === "bloggers") {
     let i = 0;
     final = final.split("\n").map((l) => {
       if (l.trim().startsWith("•") && i < t.items.length) {
-        const it = t.items[i++]; links.push(it.link);
-        return l + ' — <a href="' + escapeHtml(href(it.link)) + '">' + escapeHtml(it.source || "источник") + "</a>";
+        const it = t.items[i++];
+        const url = it.link || it.url;
+        links.push(url);
+        const label = t.type === "bloggers"
+          ? ({ yt: "YouTube", tg: "Telegram", news: "Источник" }[it.kind] || "Источник")
+          : (it.source || "источник");
+        return l + ' — <a href="' + escapeHtml(href(url)) + '">' + escapeHtml(label) + "</a>";
       }
       return l;
     }).join("\n");
