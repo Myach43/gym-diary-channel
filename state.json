@@ -1,11 +1,29 @@
 {
   "last_tg_id": 1687,
   "last_video_id": {},
-  "yt_channel_ids": {},
+  "yt_channel_ids": {
+    "veryomina": "UC8NnhnWIdis9aetrRNqwoeQ",
+    "Tulupavel": "UCeu2lshq_tvjS3NIv7nJ5gg",
+    "denischernoguzov": "UCfU9aTT_DtxPJWugE6ExBRA",
+    "Sjbody": "UCWY_d_CEgiK_RfWFT_eA5-g",
+    "22X22": "UCHyu3Rh3YkbCKAzlLm1k3Lg",
+    "Theolefirenko": "UC_74jD1037rdpYZJhW8AJFw",
+    "IvanKrasavin": "UCNOo2oB5YJmaVsGzMv4VHxw",
+    "MarinaKostrova": "UC0RwDBFmR_ejYaq3BSbWo6A",
+    "egor_zazog": "UCVw6-V87tA7qtFBWZyo2MCw",
+    "IgorVoitenkoWorkout": "UC7DFMwmTVwwSO2E5vs2GgQw"
+  },
   "queue_index": 0,
   "weeks": {
-    "friday": "2026-11-30"
+    "friday": "2026-11-30",
+    "bloggers": "2026-11-30"
   },
   "failures": {},
-  "seen_blogger": []
+  "seen_blogger": [
+    "yt:1x7FEefNBzI",
+    "tg:tulupavel_fit:1811",
+    "tg:denischernoguzov:5042",
+    "tg:sjbodyfit:8277",
+    "yt:SvN0ydUY2y8"
+  ]
 }
