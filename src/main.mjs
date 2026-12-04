@@ -319,7 +319,9 @@ function assemble(raw, t, cfg) {
   const href = (u) => (u.startsWith("http") ? u : "https://" + u);
   if (t.type === "expertise") { final += "\n\nРазбор целиком: " + t.link; links.push(t.link); }
   else if (t.type === "video") { final += "\n\n" + t.link; links.push(t.link); }
-  else if ((t.type === "feature" || t.type === "tip") && cfg.app_url) { final += "\n\n" + cfg.app_url; links.push(cfg.app_url); }
+  // Посты про функцию и совет идут БЕЗ ссылки на приложение: владелец запретил
+  // (05.12.2026). Ссылки остаются только там, где они несут смысл: разбор ЖЖГИСЬ,
+  // видео и пункты дайджеста/подборки.
   else if (t.type === "digest" || t.type === "bloggers") {
     let i = 0;
     final = final.split("\n").map((l) => {
