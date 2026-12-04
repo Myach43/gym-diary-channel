@@ -21,7 +21,7 @@ export async function fetchText(url, { tries = 3, waitMs = 60000, timeoutMs = 30
   throw last;
 }
 
-// Вырезаем ссылки из источника ДО промпта. Факты остаются, промо-хвосты уходят.
+// Вырезаем ссылки из источника ДО промпта + висячие огрызки («Все проверки в боте:», «▶️ ВК:»).
 export function stripLinks(text) {
   let s = String(text || "");
   s = s.replace(/https?:\/\/\S+/gi, " ");
@@ -33,6 +33,9 @@ export function stripLinks(text) {
     .filter((l) => {
       if (!/[\p{L}\p{N}]/u.test(l)) return false;
       if (!/[\p{L}\p{N}]/u.test(l.replace(SERVICE, ""))) return false;
+      if (/[:：]$/.test(l)) return false; // строка-ярлык, обрывается на двоеточии
+      const words = l.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+      if (words.length < 3 && !/\p{N}/u.test(l)) return false; // короткий огрызок без цифр
       return true;
     });
   return lines.join("\n").replace(/\n{2,}/g, "\n").trim();
@@ -67,14 +70,19 @@ function divContent(chunk, start) {
   return chunk.slice(start);
 }
 
+// Регистронезависимо: Telegram может отдать data-post="IvanKrasavin/578" на запрос /s/ivankrasavin.
 export function parseTgPage(html, channel = "zhzhgiss") {
   const posts = [];
-  const parts = html.split('data-post="' + channel + "/");
-  for (let i = 1; i < parts.length; i++) {
-    const chunk = parts[i];
-    const idm = /^(\d+)/.exec(chunk);
-    if (!idm) continue;
-    const id = Number(idm[1]);
+  const want = String(channel).toLowerCase();
+  const matches = [...String(html).matchAll(/data-post="([^"\/]+)\/(\d+)"/gi)];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    if (m[1].toLowerCase() !== want) continue;
+    const id = Number(m[2]);
+    // Кусок строго до следующего data-post, чтобы текст соседа не прилип к фото-посту.
+    const start = m.index + m[0].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : html.length;
+    const chunk = html.slice(start, end);
     let text = "";
     const tm = /class="[^"]*tgme_widget_message_text[^"]*"[^>]*>/.exec(chunk);
     if (tm) text = htmlToText(divContent(chunk, tm.index + tm[0].length));
@@ -223,23 +231,6 @@ export async function gatherNews(queries, limit = 5) {
   return out.slice(0, limit);
 }
 
-// Мемы: текст трендов + новости. Видео не скачиваем.
-export async function getMemeMaterial(cfg, mskDateISO) {
-  let trendText = "";
-  const d = new Date(mskDateISO + "T12:00:00Z");
-  for (let i = 0; i < 2 && !trendText; i++) {
-    const day = new Date(d.getTime() - i * 86400000).toISOString().slice(0, 10);
-    try {
-      const txt = htmlToText(await fetchText("https://viralremix.org/tiktok-trends/" + day, { tries: 1 }));
-      if (txt.length > 200) trendText = txt.slice(0, 3500);
-    } catch { }
-  }
-  let news = [];
-  try { news = await gatherNews(cfg.meme_queries || ["мем спортзал", "фитнес мем"], 3); } catch { }
-  if (!trendText && !news.length) return null;
-  return { trendText, news };
-}
-
 // ---- Подборка «Что у блогеров» ----
 
 const FITNESS_WORDS = ["трениров", "упражнен", "подход", "зал", "штанг", "гантел", "турник", "брусь", "присед", "жим", "тяга", "кардио", "бег", "похуд", "вес", "масса", "мышц", "пресс", "растяжк", "гибкост", "питани", "белок", "калори", "рацион", "диет", "добавк", "протеин", "здоров", "сон", "восстановлен", "травм", "осанк", "шея", "спина", "колен"];
@@ -301,13 +292,14 @@ export async function getBloggerNews(state, bloggers, opts = {}) {
       } catch (err) { console.log("bloggers tg " + h + ": " + err.message); }
     }
 
-    // в) Google News: отдельный запрос по имени, только окно по дате
+    // в) Google News: отдельный запрос по имени, фитнес-фильтр, окно по дате
     try {
       const q = encodeURIComponent('"' + name.replace(/\([^)]*\)/g, "").trim() + '"');
       const items = parseRssItems(await fetchText("https://news.google.com/rss/search?q=" + q + "&hl=ru&gl=RU&ceid=RU:ru"));
       for (const it of items) {
         const t = Date.parse(it.date);
         if (!Number.isFinite(t)) continue;
+        if (!isFitness(it.title)) continue;
         raw.push({
           kind: "news", name,
           url: it.link,

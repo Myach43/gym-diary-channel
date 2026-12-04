@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { convert, runGates, escapeHtml } from "./format.mjs";
-import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getMemeMaterial, getBloggerNews, stripLinks } from "./sources.mjs";
+import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, callModel } from "./prompts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -11,7 +11,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const readJson = (f, def) => { try { return JSON.parse(read(f)); } catch { return def; } };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-const LINK_OK = /^(?:https?:\/\/)?(?:t\.me\/|youtu\.be\/|(?:www\.)?youtube\.com\/|myach43\.github\.io(?:[\/?#]|$)|news\.google\.com\/|viralremix\.org\/)/i;
+const LINK_OK = /^(?:https?:\/\/)?(?:t\.me\/|youtu\.be\/|(?:www\.)?youtube\.com\/|myach43\.github\.io(?:[\/?#]|$)|news\.google\.com\/)/i;
 
 function numsOf(s) {
   const out = new Set();
@@ -27,7 +27,7 @@ const union = (...sets) => new Set([...sets].flatMap((s) => [...s]));
 
 async function tgSend(token, chatId, text, html) {
   const payload = { chat_id: chatId, text };
-  if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { disabled: true }; }
+  if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { is_disabled: true }; }
   const res = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -78,10 +78,9 @@ async function main() {
   // Время МСК (UTC+3)
   const m = new Date(Date.now() + 3 * 3600 * 1000);
   const hh = m.getUTCHours(), mm = m.getUTCMinutes(), day = (m.getUTCDay() + 6) % 7; // Пн=0
-  const mskISO = m.toISOString().slice(0, 10);
   const weekKey = new Date(m.getTime() - day * 86400000).toISOString().slice(0, 10);
 
-  const known = ["auto", "expertise", "video", "digest", "feature", "meme", "bloggers"];
+  const known = ["auto", "expertise", "video", "digest", "feature", "tip", "bloggers"];
   const rawMode = (process.env.MODE || "auto").trim().toLowerCase();
   const mode = known.includes(rawMode) ? rawMode : "auto";
   const topic = (process.env.TOPIC || "").trim();
@@ -145,16 +144,6 @@ async function main() {
     numbers: union(numsOf(content.features), small(), new Set(["30"])),
     checkNumbers: true, emojiMax: 2, lenMin: 400, lenMax: 1200,
   });
-  const mkMeme = async () => {
-    const mat = await getMemeMaterial(cfg, mskISO);
-    if (!mat) return null;
-    const src = (mat.trendText || "") + "\n" + mat.news.map((n) => n.title).join("\n");
-    const link = mat.news[0] ? mat.news[0].link : "viralremix.org/tiktok-trends/" + mskISO;
-    return {
-      type: "meme", key: "friday:" + weekKey, sourceText: stripLinks(src), link, weekSlot: "friday",
-      numbers: union(numsOf(src), small()), checkNumbers: true, emojiMax: 1, lenMin: 30, lenMax: 300,
-    };
-  };
 
   const digestDue = (day === 0 && hh >= 19) || (day === 1 && hh < 12);
   const bloggersDue = (day === 3 && hh >= 19) || (day === 4 && hh < 12); // чт 19:00, добор утром пт
@@ -217,10 +206,9 @@ async function main() {
     if (sec) task = mkFeature(sec);
   }
 
-  if (!task && ((!manual && fridayDue) || mode === "meme") && state.weeks.friday !== weekKey) {
-    task = await mkMeme();
-    if (!task) task = mkTip();
-  }
+  // Пятница — всегда совет из features.md. Мемов больше нет.
+  if (!task && ((!manual && fridayDue) || mode === "tip") && state.weeks.friday !== weekKey)
+    task = mkTip();
 
   if (!task) { save(); log("задач нет — выходим"); return; }
 
@@ -294,7 +282,6 @@ function assemble(raw, t, cfg) {
   const href = (u) => (u.startsWith("http") ? u : "https://" + u);
   if (t.type === "expertise") { final += "\n\nРазбор целиком: " + t.link; links.push(t.link); }
   else if (t.type === "video") { final += "\n\n" + t.link; links.push(t.link); }
-  else if (t.type === "meme" && t.link) { final += '\n\n<a href="' + escapeHtml(href(t.link)) + '">Источник</a>'; links.push(t.link); }
   else if ((t.type === "feature" || t.type === "tip") && cfg.app_url) { final += "\n\n" + cfg.app_url; links.push(cfg.app_url); }
   else if (t.type === "digest" || t.type === "bloggers") {
     let i = 0;
