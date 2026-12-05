@@ -10,15 +10,22 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto | expertise | video | digest | feature | tip | bloggers"
+        description: "auto | research | expertise | video | digest | feature | tip | bloggers"
         required: false
         default: "auto"
         type: choice
-        options: [auto, expertise, video, digest, feature, tip, bloggers]
+        options: [auto, research, expertise, video, digest, feature, tip, bloggers]
       topic:
         description: "Свободный текст (необязательно)"
         required: false
         type: string
+      dry_run:
+        description: "Тест: отправить только владельцу, канал не трогать"
+        required: false
+        # Ручной запуск по умолчанию тестовый. Внешний крон cron-job.org
+        # присылает dry_run=false явно (job 9011679), поэтому крон всегда боевой.
+        default: true
+        type: boolean
 
 concurrency:
   group: channel-post
@@ -40,7 +47,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Run bot
         env:
@@ -48,6 +55,9 @@ jobs:
           OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           TOPIC: ${{ github.event.inputs.topic || '' }}
+          # Ручной запуск по умолчанию тестовый (галочка «Тест» включена).
+          # Крон-запуски: cron-job.org присылает dry_run=false явно.
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
         run: |
           set -u
           git config user.name "github-actions[bot]"

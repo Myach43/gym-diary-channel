@@ -2,16 +2,26 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { convert, runGates, escapeHtml, toRichMarkdown } from "./format.mjs";
-import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, stripLinks } from "./sources.mjs";
-import { buildSystem, taskPrompt, rewritePrompt, callModel } from "./prompts.mjs";
+import { runGates } from "./format.mjs";
+import { assemble } from "./render.mjs";
+import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, getResearch, getResearchAnalog, stripLinks } from "./sources.mjs";
+import { buildSystem, taskPrompt, rewritePrompt, repairPrompt, callModel } from "./prompts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const readJson = (f, def) => { try { return JSON.parse(read(f)); } catch { return def; } };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-const LINK_OK = /^(?:https?:\/\/)?(?:t\.me\/|youtu\.be\/|(?:www\.)?youtube\.com\/|myach43\.github\.io(?:[\/?#]|$)|news\.google\.com\/)/i;
+const LINK_OK = /^(?:https?:\/\/)?(?:t\.me\/|youtu\.be\/|(?:www\.)?youtube\.com\/|europepmc\.org\/|doi\.org\/|myach43\.github\.io(?:[\/?#]|$)|news\.google\.com\/)/i;
+
+// Тестовый прогон: всё уходит только владельцу, канал не трогаем на уровне отправки.
+const DRY = process.env.DRY_RUN === "1";
+const OWNER_ID = String(process.env.OWNER_CHAT_ID || "");
+function guardChat(chatId) {
+  if (!DRY) return;
+  if (!OWNER_ID) throw new Error("DRY_RUN=1, но OWNER_CHAT_ID не задан — отправку запрещаю");
+  if (String(chatId) !== OWNER_ID) throw new Error("DRY_RUN=1: отправка в " + chatId + " запрещена, только владельцу");
+}
 
 function numsOf(s) {
   const out = new Set();
@@ -58,6 +68,7 @@ async function tgCall(token, method, payload) {
 }
 
 async function tgSend(token, chatId, text, html, keyboard) {
+  guardChat(chatId);
   const payload = { chat_id: chatId, text };
   if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { is_disabled: true }; }
   if (keyboard) payload.reply_markup = keyboard;
@@ -66,6 +77,7 @@ async function tgSend(token, chatId, text, html, keyboard) {
 
 // Rich-сообщение: своя разметка (markdown), 32 768 символов, списки и таблицы.
 async function tgSendRich(token, chatId, markdown, keyboard) {
+  guardChat(chatId);
   const payload = { chat_id: chatId, rich_message: { markdown } };
   if (keyboard) payload.reply_markup = keyboard;
   return tgCall(token, "sendRichMessage", payload);
@@ -84,6 +96,9 @@ async function main() {
   state.weeks = state.weeks || {};
   state.failures = state.failures || {};
   state.seen_blogger = state.seen_blogger || [];
+  state.seen_research = state.seen_research || [];
+  state.stats = state.stats || {};
+  state.stats.tg = state.stats.tg || { rich_ok: 0, html_fallback: 0, no_button: 0 };
 
   const cfg = readJson("sources.json", {});
   if (cfg.app_url && !LINK_OK.test(cfg.app_url)) { log("app_url вне белого списка — убираю"); delete cfg.app_url; }
@@ -100,19 +115,27 @@ async function main() {
   const secTitle = (s) => s.split("\n")[0].slice(3).trim();
 
   let dirty = false;
-  const save = () => { if (dirty) fs.writeFileSync(path.join(ROOT, "state.json"), JSON.stringify(state, null, 2) + "\n"); };
+  // В тестовом прогоне state не пишем: боевые недели и дедуп не должны сдвигаться.
+  const save = () => {
+    if (!dirty) return;
+    if (DRY) { log("DRY_RUN: state.json не записываю"); return; }
+    fs.writeFileSync(path.join(ROOT, "state.json"), JSON.stringify(state, null, 2) + "\n");
+  };
   const notify = async (text) => {
     if (!owner) return;
     try { for (let i = 0; i < text.length; i += 3900) await tgSend(token, owner, text.slice(i, i + 3900), false); }
     catch (e) { log("не удалось написать владельцу:", e.message); }
   };
 
-  // Время МСК (UTC+3)
-  const m = new Date(Date.now() + 3 * 3600 * 1000);
+  // Время МСК (UTC+3). FAKE_NOW — для проверки расписания без ожидания нужного дня.
+  const fake = process.env.FAKE_NOW ? new Date(process.env.FAKE_NOW) : null;
+  if (fake && !Number.isFinite(fake.getTime())) { log("FAKE_NOW не разобрал:", process.env.FAKE_NOW); process.exit(1); }
+  const m = new Date((fake ? fake.getTime() : Date.now()) + 3 * 3600 * 1000);
   const hh = m.getUTCHours(), mm = m.getUTCMinutes(), day = (m.getUTCDay() + 6) % 7; // Пн=0
   const weekKey = new Date(m.getTime() - day * 86400000).toISOString().slice(0, 10);
+  if (DRY) log("DRY_RUN: режим теста, канал не трогаем. Время МСК:", m.toISOString().slice(0, 16).replace("T", " "));
 
-  const known = ["auto", "expertise", "video", "digest", "feature", "tip", "bloggers"];
+  const known = ["auto", "expertise", "video", "digest", "feature", "tip", "bloggers", "research"];
   const rawMode = (process.env.MODE || "auto").trim().toLowerCase();
   const mode = known.includes(rawMode) ? rawMode : "auto";
   const topic = (process.env.TOPIC || "").trim();
@@ -169,6 +192,36 @@ async function main() {
       videoKey: v.key, published: v.e.published, videoId: v.e.videoId,
     };
   };
+  // Анонс ролика из ЖЖГИСЬ: это видео, а не экспертиза (владелец, 05.12.2026).
+  const mkZhVideo = (p) => ({
+    type: "video", key: "zh:" + p.id, sourceText: stripLinks(p.text), date: p.date,
+    link: "t.me/zhzhgiss/" + p.id, authorForm: zhForm || undefined, weekSlot: "video",
+    mustInclude: "вышло новое видео",
+    channel: "ЖЖГИСЬ", person: zhForm || "Никита",
+    title: (stripLinks(p.text).split("\n").map((l) => l.trim()).filter(Boolean)[0] || "Новое видео").slice(0, 200),
+    description: stripLinks(p.text).slice(0, 600),
+    numbers: numsOf(p.text + " " + p.date),
+    checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 350,
+    videoKey: "zh", published: p.date, videoId: String(p.id),
+  });
+  const mkResearch = async (extraQuery) => {
+    const base = cfg.research_queries || [];
+    const queries = extraQuery ? [{ q: extraQuery, must: [] }, ...base] : base;
+    const r = await getResearch(state, queries);
+    if (!r.paper) { log("исследование не нашлось"); return null; }
+    const p = r.paper;
+    const analog = await getResearchAnalog(p);
+    log("исследование:", p.key, "| аналог:", analog ? analog.key : "нет", "| окно", p.windowDays, "дн.");
+    return {
+      type: "research", key: "research:" + p.key, paper: p, analog,
+      link: p.url, weekSlot: "sunday",
+      numbers: union(
+        numsOf(p.title + " " + p.abstract + " " + p.date),
+        numsOf(analog ? analog.title + " " + analog.abstract + " " + analog.date : "")
+      ),
+      checkNumbers: true, emojiMax: 1, lenMin: 1200, lenMax: 2600,
+    };
+  };
   const mkDigest = async (extraQuery) => {
     const queries = extraQuery ? [extraQuery, ...(cfg.news_queries || [])] : (cfg.news_queries || []);
     const items = await gatherNews(queries, 5);
@@ -202,20 +255,48 @@ async function main() {
   const bloggersDue = (day === 3 && hh >= 19) || day === 4;
   const featureDue = (day === 2 && hh >= 19) || day === 3;
   const fridayDue = (day === 4 && hh >= 19) || day === 5;
+  // Воскресенье 19:00 — исследования и разборы ЖЖГИСЬ одной рубрикой, добор в понедельник.
+  const sundayDue = (day === 6 && hh >= 19) || day === 0;
 
-  // --- Выбор одной задачи. Приоритет: экспертиза > видео > блогеры > дайджест > функция > пятница ---
+  // Посты ЖЖГИСЬ тянем один раз за запуск: они нужны и рубрике, и видео-пулу.
+  let zhCache = null;
+  const zh = async () => {
+    if (zhCache) return zhCache;
+    const r = await getExpertises(state);
+    if (r.bootstrap) { state.last_tg_id = r.bootstrap; dirty = true; log("первый запуск ЖЖГИСЬ: last_tg_id=" + r.bootstrap); }
+    zhCache = r;
+    return zhCache;
+  };
+
+  // --- Выбор одной задачи. Приоритет: воскресная рубрика > видео > блогеры > дайджест > функция > пятница ---
   let task = null;
 
-  if (!manual || mode === "expertise") {
-    const linkMatch = /t\.me\/zhzhgiss\/(\d+)/.exec(topic);
-    if (manual && linkMatch) {
-      const p = await getTgPost(linkMatch[1]);
-      if (p && p.text) task = mkExpertise(p);
-      else await notify("Не нашёл текст поста " + linkMatch[1]);
-    } else {
-      const r = await getExpertises(state);
-      if (r.bootstrap) { state.last_tg_id = r.bootstrap; dirty = true; log("первый запуск: last_tg_id=" + r.bootstrap); }
-      else if (r.posts.length) task = mkExpertise(r.posts[0]);
+  const sundayOpen = manual
+    ? (mode === "research" || mode === "expertise")
+    : (sundayDue && state.weeks.sunday !== weekKey);
+  if (!task && sundayOpen) {
+    if (mode === "research") {
+      task = await mkResearch(topic);
+      if (!task) await notify("Исследований по запросам не нашлось (окно до 365 дней). Рубрика не вышла.");
+    } else if (mode === "expertise") {
+      const linkMatch = /t\.me\/zhzhgiss\/(\d+)/.exec(topic);
+      if (linkMatch) {
+        const p = await getTgPost(linkMatch[1]);
+        if (p && p.text) task = mkExpertise(p);
+        else await notify("Не нашёл текст поста " + linkMatch[1]);
+      } else {
+        const r = await zh();
+        if (r.posts.length) task = mkExpertise(r.posts[0]);
+        else await notify("Новых разборов ЖЖГИСЬ нет (анонсы роликов уходят в рубрику видео).");
+      }
+    } else if (!manual) {
+      // Исследования — главная часть рубрики; разбор ЖЖГИСЬ, если науки не нашлось.
+      task = await mkResearch("");
+      if (!task) {
+        const r = await zh();
+        if (r.posts.length) task = mkExpertise(r.posts[0]);
+        else log("воскресная рубрика: ни исследований, ни разборов");
+      }
     }
   }
 
@@ -235,6 +316,16 @@ async function main() {
       }
       if (!people.includes(v.ch.person)) { log("нет в people.md: " + v.ch.person); continue; }
       task = mkVideo(v); break;
+    }
+    // Анонсы роликов ЖЖГИСЬ идут в ту же рубрику видео, а не в экспертизу.
+    if (!task && slotFree) {
+      const z = await zh();
+      const seenZh = state.last_video_id.zh ? Number(state.last_video_id.zh.id) || 0 : 0;
+      for (const p of z.videos) {
+        if (p.id <= seenZh) continue;
+        if (zhForm && !people.includes(zhForm)) { log("нет в people.md: " + zhForm); break; }
+        task = mkZhVideo(p); break;
+      }
     }
     if (manual && mode === "video" && !task) await notify("Новых видео нет (или имя блогера не добавлено в people.md).");
   }
@@ -272,10 +363,24 @@ async function main() {
 
   if (!task) { save(); log("задач нет — выходим"); return; }
 
-  // --- Генерация: два вызова, пауза 50 секунд ---
+  // --- Генерация: генерация -> переписывание -> один ремонт. Не больше трёх вызовов. ---
   log("задача:", task.type, task.key);
   const system = buildSystem(content, task.type);
-  let draft;
+
+  // Сборка + гейты одним шагом: после ремонта проверяем заново.
+  const build = (draft) => {
+    const out = assemble(draft, task, cfg);
+    const linkErrors = out.links.filter((l) => !LINK_OK.test(l)).map((l) => "ссылка вне белого списка: " + l);
+    // Страховка: если ссылки не подставились, пост выйдет без источника — это блокер.
+    if (task.type === "bloggers" && out.links.length < task.items.length)
+      linkErrors.push("ссылки подставились не во всех пунктах (" + out.links.length + " из " + task.items.length + ")");
+    if (task.type === "research" && out.links.length === 0)
+      linkErrors.push("ни одна ссылка на исследование не подставилась");
+    const gate = runGates(draft, out.final, task, people);
+    return { ...out, len: gate.len, errors: [...gate.errors, ...linkErrors] };
+  };
+
+  let draft, built;
   try {
     draft = await callModel([
       { role: "system", content: system },
@@ -286,22 +391,40 @@ async function main() {
       { role: "system", content: system },
       { role: "user", content: rewritePrompt(draft) },
     ]);
+    built = build(draft);
+
+    // Третий и последний вызов — ремонт по списку ошибок гейтов.
+    if (built.errors.length) {
+      log("гейты: " + built.errors.length + " ошибок, пробую ремонт");
+      await sleep(50000);
+      const fixed = await callModel([
+        { role: "system", content: system },
+        { role: "user", content: repairPrompt(draft, built.errors) },
+      ]);
+      const second = build(fixed);
+      if (second.errors.length <= built.errors.length) { draft = fixed; built = second; }
+    }
   } catch (err) {
     log("модель недоступна:", err.message);
     save();
     return; // state задачи не трогаем — повторится в следующем запуске
   }
 
-  // --- Сборка: ссылки добавляет скрипт, не модель ---
-  const { final, rich, links } = assemble(draft, task, cfg);
-  const linkErrors = links.filter((l) => !LINK_OK.test(l)).map((l) => "ссылка вне белого списка: " + l);
-  const gate = runGates(draft, final, task, people);
-  const errors = [...gate.errors, ...linkErrors];
+  const { final, rich, links, errors, len } = built;
+  if (DRY) log("ЧЕРНОВИК:\n" + draft + "\n--- RICH ---\n" + rich);
 
   function consume(t) {
     if (t.type === "expertise") state.last_tg_id = Math.max(state.last_tg_id, Number(t.key.split(":")[1]));
-    else if (t.type === "video") state.last_video_id[t.videoKey] = { id: t.videoId, published: t.published };
-    else if (t.weekSlot) {
+    else if (t.type === "video") {
+      state.last_video_id[t.videoKey] = { id: t.videoId, published: t.published };
+      // Видео — не чаще одного в неделю: закрываем слот, иначе следующий
+      // проход через 20 минут возьмёт ролик другого канала.
+      state.weeks.video = weekKey;
+    } else if (t.type === "research") {
+      const keys = [t.paper.key, t.analog && t.analog.key].filter(Boolean);
+      state.seen_research = [...(state.seen_research || []), ...keys].slice(-200);
+      state.weeks.sunday = weekKey;
+    } else if (t.weekSlot) {
       state.weeks[t.weekSlot] = weekKey;
       if (t.type === "feature" && queue.length) state.queue_index = (state.queue_index + 1) % queue.length;
       if (t.type === "bloggers") state.seen_blogger = [...(state.seen_blogger || []), ...t.items.map((i) => i.key)].slice(-400);
@@ -312,6 +435,7 @@ async function main() {
   if (errors.length) {
     const n = (state.failures[task.key] || 0) + 1;
     state.failures[task.key] = n; dirty = true;
+    log("гейты не пройдены: " + errors.join(" | "));
     // Черновик с ошибками присылаем один раз, чтобы не спамить четыре раза подряд.
     if (n === 1) await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
     // После четырёх неудач — пауза, но слот НЕ закрываем: пост всё ещё нужен.
@@ -326,19 +450,29 @@ async function main() {
   }
 
   // --- Публикация: rich, при отказе — обычный HTML, при отказе кнопки — без неё ---
-  const kb = appKeyboard(task, cfg);
-  const chat = cfg.channel_chat_id || "-1005699166415";
+  const kb = appKeyboard(task);
+  const chat = DRY ? OWNER_ID : (cfg.channel_chat_id || "-1005699166415");
+  const srcUrl = task.link || "";
+  let path = "";
   try {
     try {
-      await tgSendRich(token, chat, rich, kb);
+      const res = await tgSendRich(token, chat, rich, kb);
+      path = "rich_ok";
+      log("rich ок, message_id", res && res.message_id);
     } catch (eRich) {
       log("rich не прошёл (" + eRich.message + ") — пробую обычный HTML");
       try {
         await tgSend(token, chat, final, true, kb);
+        path = "html_fallback";
       } catch (eHtml) {
         if (!kb) throw eHtml;
         log("кнопка отклонена Telegram (" + eHtml.message + ") — повтор без неё");
-        await tgSend(token, chat, final, true, null);
+        // Ссылка у экспертизы и видео живёт только в кнопке: без кнопки дописываем источник.
+        const withSrc = srcUrl && (task.type === "expertise" || task.type === "video")
+          ? final + "\n\nИсточник: " + srcUrl
+          : final;
+        await tgSend(token, chat, withSrc, true, null);
+        path = "no_button";
       }
     }
   } catch (err) {
@@ -349,52 +483,16 @@ async function main() {
     return; // state задачи НЕ обновляем (по ТЗ)
   }
 
+  // Каким путём ушёл пост: если rich не работает, это видно в статистике и в личке.
+  state.stats.tg[path] = (state.stats.tg[path] || 0) + 1;
+  if (path !== "rich_ok") await notify("Пост ушёл не через rich (" + path + "): " + task.key);
+
   delete state.failures[task.key];
   state.last_publish_at = new Date().toISOString();
   delete state.last_alert_at;
   consume(task);
   save();
-  log("опубликовано:", task.type, task.key, "длина", gate.len);
-}
-
-function assemble(raw, t, cfg) {
-  const { html } = convert(raw);
-  let final = html;
-  let rich = toRichMarkdown(raw, t);
-  const links = [];
-  const href = (u) => (u.startsWith("http") ? u : "https://" + u);
-  const labelOf = (it) => t.type === "bloggers"
-    ? ({ yt: "YouTube", tg: "Telegram", news: "Источник" }[it.kind] || "Источник")
-    : (it.source || "источник");
-
-  // Владелец: ссылка на разбор ЖЖГИСЬ ушла в красную кнопку, в тексте её нет.
-  // Владелец (05.12.2026): у видео ссылка тоже уходит в кнопку «Смотреть».
-  if (t.type === "expertise" || t.type === "video") { links.push(t.link); }
-  // Посты про функцию и совет идут БЕЗ ссылки на приложение: владелец запретил
-  // (05.12.2026). Ссылки остаются только там, где они несут смысл: видео
-  // и пункты дайджеста/подборки.
-  else if (t.type === "digest" || t.type === "bloggers") {
-    let i = 0;
-    final = final.split("\n").map((l) => {
-      if (l.trim().startsWith("•") && i < t.items.length) {
-        const it = t.items[i++];
-        const url = it.link || it.url;
-        links.push(url);
-        return l + ' — <a href="' + escapeHtml(href(url)) + '">' + escapeHtml(labelOf(it)) + "</a>";
-      }
-      return l;
-    }).join("\n");
-
-    let j = 0;
-    rich = rich.split("\n").map((l) => {
-      if (l.trim().startsWith("- ") && j < t.items.length) {
-        const it = t.items[j++];
-        return l + " — [" + labelOf(it) + "](" + href(it.link || it.url) + ")";
-      }
-      return l;
-    }).join("\n");
-  }
-  return { final, rich, links };
+  log("опубликовано:", task.type, task.key, "длина", len, "путь", path);
 }
 
 main().catch((err) => { log("Фатально:", err.message); process.exit(1); });

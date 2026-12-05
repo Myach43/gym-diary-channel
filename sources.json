@@ -16,15 +16,23 @@
     "фитнес здоровье исследование"
   ],
   "bloggers": [
-    { "handle": "@veryomina", "name": "Антонина Верьёмина", "telegram": "veryomina" },
-    { "handle": "@Tulupavel", "name": "Павел Тулюпа", "telegram": "tulupavel_fit" },
-    { "handle": "@denischernoguzov", "name": "Денис Черногузов", "telegram": "denischernoguzov" },
-    { "handle": "@Sjbody", "name": "SJBody", "telegram": "sjbodyfit" },
-    { "handle": "@22X22", "name": "22X22 (Маша и Никита)", "telegram": "official_22x22" },
-    { "handle": "@Theolefirenko", "name": "Владимир Олефиренко", "telegram": "theolefirenkooo" },
-    { "handle": "@IvanKrasavin", "name": "Иван Красавин", "telegram": "ivankrasavin" },
-    { "handle": "@MarinaKostrova", "name": "Марина Кострова", "telegram": "marina_kostrova" },
-    { "handle": "@egor_zazog", "name": "Егор Крупкин", "telegram": "eg0rzazog" },
-    { "handle": "@IgorVoitenkoWorkout", "name": "Игорь Войтенко", "telegram": "realingvarvoitenko" }
+    { "handle": "@veryomina", "name": "Антонина Верьёмина", "subs": 4500000 },
+    { "handle": "@Sjbody", "name": "SJBody", "subs": 2270000 },
+    { "handle": "@IvanKrasavin", "name": "Иван Красавин", "subs": 1860000 },
+    { "handle": "@egor_zazog", "name": "Егор Крупкин", "subs": 1400000 },
+    { "handle": "@MarinaKostrova", "name": "Марина Кострова", "subs": 1380000 },
+    { "handle": "@SemenikhinDenis", "name": "Денис Семенихин", "subs": 1200000 },
+    { "handle": "@FitTherapyOfficial", "name": "Егор Пенкин", "subs": 1020000 },
+    { "handle": "@Tulupavel", "name": "Павел Тулюпа", "subs": 845000 },
+    { "handle": "@22X22", "name": "22X22 (Маша и Никита)", "subs": 836000 },
+    { "handle": "@tatwole", "name": "Татвол", "subs": 802000 }
+  ],
+  "research_queries": [
+    { "q": "protein intake AND (muscle mass OR hypertrophy OR resistance training)", "must": ["protein"] },
+    { "q": "creatine supplementation AND (strength OR muscle mass)", "must": ["creatine"] },
+    { "q": "resistance training AND (older adults OR sarcopenia OR muscle strength)", "must": ["resistance training", "strength training"] },
+    { "q": "sleep duration AND (body weight OR body composition OR metabolism)", "must": ["sleep"] },
+    { "q": "daily step count AND (mortality OR cardiovascular)", "must": ["step"] },
+    { "q": "time-restricted eating AND (weight loss OR body composition)", "must": ["restricted", "intermittent fasting", "eating window"] }
   ]
 }

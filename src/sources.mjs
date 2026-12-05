@@ -93,6 +93,18 @@ export function parseTgPage(html, channel = "zhzhgiss") {
 }
 
 const EXPERT_WORDS = ["лаборатор", "экспертиз", "проверил", "протокол", "состав", "белок", "батончик", "протеин", "калорий"];
+
+// Рекламу ищем ТОЛЬКО в заголовке: у фитнес-блогеров «промокод» и «скидка» стоят
+// в описании почти всегда (проверено на Верьёминой и Красавине). Фильтр по описанию
+// вычёркивает канал целиком — так подборка не наберёт трёх пунктов никогда.
+const AD_TITLE = /марафон|курс|поток|предзапис|вебинар|скидк|промокод|старт продаж|розыгрыш|интенсив|наставничеств|мест осталось|успей/i;
+// «набор массы» и «обучение технике» — тематический контент, не реклама.
+const AD_ANY = /набор\s+(?:на\s+)?(?:курс|поток|групп)|обучени[ея]\s+(?:на|по)\s*курс/i;
+export function isAd(title, description = "") {
+  if (AD_TITLE.test(String(title))) return true;
+  return AD_ANY.test(String(title) + " " + String(description));
+}
+
 export function isExpertise(text) {
   const low = String(text).toLowerCase();
   if (!low.trim()) return false;
@@ -102,7 +114,22 @@ export function isExpertise(text) {
   return n >= 2;
 }
 
-// Новые экспертизы. Первый запуск (last_tg_id=0) — только знакомство, без постов.
+// Анонс ролика или разбор? Решаем по СЫРОМУ тексту: stripLinks вырезает ссылки,
+// и после него анонс уже не отличить от экспертизы.
+const ZH_VIDEO = /(?:youtu\.be|youtube\.com\/(?:watch|shorts))|новое видео|новый ролик|новый выпуск|вышло видео|смотрите (?:видео|разбор|ролик)|доступна на канале/i;
+// Реклама и анонсы товара — не экспертиза: канал должен получать только разборы.
+const ZH_AD = /розыгрыш|подарок|промокод|скидк|скоро (?:на|выйдет)|выйдет (?:подробный )?выпуск|пишите в комментариях|что ждёте|успей|предзаказ/i;
+export function classifyZh(text) {
+  const raw = String(text || "");
+  if (!raw.trim()) return "skip";
+  if (ZH_VIDEO.test(raw)) return "video";
+  if (ZH_AD.test(raw)) return "skip";
+  if (isExpertise(raw)) return "expertise";
+  return "skip";
+}
+
+// Новые посты ЖЖГИСЬ. Анонсы видео уходят в рубрику видео, разборы — в экспертизу.
+// Первый запуск (last_tg_id=0) — только знакомство, без постов.
 export async function getExpertises(state, maxPages = 3) {
   const all = new Map();
   let before = 0;
@@ -117,12 +144,18 @@ export async function getExpertises(state, maxPages = 3) {
     before = minId;
   }
   const maxId = all.size ? Math.max(...[...all.keys()]) : 0;
-  if (!state.last_tg_id) return { bootstrap: maxId, posts: [] };
+  if (!state.last_tg_id) return { bootstrap: maxId, posts: [], videos: [] };
   const cutoff = Date.now() - WEEK_MS;
-  const posts = [...all.values()]
-    .filter((x) => x.id > state.last_tg_id && isExpertise(x.text) && (!x.date || Date.parse(x.date) >= cutoff))
-    .sort((a, b) => a.id - b.id);
-  return { bootstrap: 0, posts };
+  // Сначала классификация по сырому тексту, уже потом фильтры для экспертиз.
+  const fresh = [...all.values()]
+    .filter((x) => x.id > state.last_tg_id && (!x.date || Date.parse(x.date) >= cutoff))
+    .sort((a, b) => a.id - b.id)
+    .map((x) => ({ ...x, kind: classifyZh(x.text) }));
+  return {
+    bootstrap: 0,
+    posts: fresh.filter((x) => x.kind === "expertise"),
+    videos: fresh.filter((x) => x.kind === "video"),
+  };
 }
 
 export async function getTgPost(id) {
@@ -245,8 +278,9 @@ function fnv(str) {
   return h.toString(36);
 }
 
-// Свежие новости блогеров: YouTube + Telegram + Google News, окно 72ч -> 168ч.
-// Данные тянутся один раз за запуск, кэша между запусками нет.
+// Свежие видео блогеров. Только YouTube, без Google News и Telegram.
+// Реклама фильтруется по заголовку; описания не трогаем — там почти всегда промокод.
+// Порядок — по популярности канала (subs из sources.json), затем по свежести.
 export async function getBloggerNews(state, bloggers, opts = {}) {
   const seen = new Set(state.seen_blogger || []);
   const idsBefore = JSON.stringify(state.yt_channel_ids || {});
@@ -254,7 +288,6 @@ export async function getBloggerNews(state, bloggers, opts = {}) {
 
   for (const b of bloggers || []) {
     const name = b.name;
-    // а) YouTube: последние 15 видео, фитнес-фильтр по заголовку + описанию
     try {
       const cid = await resolveChannelId(b.handle, state);
       const xml = await fetchText("https://www.youtube.com/feeds/videos.xml?channel_id=" + cid);
@@ -263,74 +296,154 @@ export async function getBloggerNews(state, bloggers, opts = {}) {
         .sort((a, c) => Date.parse(c.published) - Date.parse(a.published))
         .slice(0, opts.ytLimit || 15);
       for (const e of entries) {
-        if (!isFitness(e.title + " " + e.description)) continue;
+        if (isAd(e.title, e.description)) continue;
         raw.push({
           kind: "yt", name,
           url: "https://youtu.be/" + e.videoId,
           published: e.published,
-          text: stripLinks(e.title + " " + e.description.slice(0, 300)),
+          text: stripLinks(e.title + "\n" + e.description.slice(0, 300)),
           key: "yt:" + e.videoId,
+          subs: Number(b.subs) || 0,
         });
       }
     } catch (err) { console.log("bloggers yt " + b.handle + ": " + err.message); }
-
-    // б) Telegram: если поле пустое — шаг пропускается без ошибки
-    if (b.telegram) {
-      const h = String(b.telegram).replace(/^@/, "");
-      try {
-        const posts = parseTgPage(await fetchText("https://t.me/s/" + h), h);
-        for (const p of posts) {
-          if (!p.date || !p.text || !isFitness(p.text)) continue;
-          raw.push({
-            kind: "tg", name,
-            url: "https://t.me/" + h + "/" + p.id,
-            published: p.date,
-            text: stripLinks(p.text).slice(0, 300),
-            key: "tg:" + h + ":" + p.id,
-          });
-        }
-      } catch (err) { console.log("bloggers tg " + h + ": " + err.message); }
-    }
-
-    // в) Google News: отдельный запрос по имени, фитнес-фильтр, окно по дате
-    try {
-      const q = encodeURIComponent('"' + name.replace(/\([^)]*\)/g, "").trim() + '"');
-      const items = parseRssItems(await fetchText("https://news.google.com/rss/search?q=" + q + "&hl=ru&gl=RU&ceid=RU:ru"));
-      for (const it of items) {
-        const t = Date.parse(it.date);
-        if (!Number.isFinite(t)) continue;
-        if (!isFitness(it.title)) continue;
-        raw.push({
-          kind: "news", name,
-          url: it.link,
-          published: new Date(t).toISOString(),
-          text: stripLinks(it.title),
-          key: "news:" + fnv(it.link + "|" + it.title),
-        });
-      }
-    } catch (err) { console.log("bloggers news " + name + ": " + err.message); }
   }
 
   const changed = JSON.stringify(state.yt_channel_ids || {}) !== idsBefore;
+  const limit = opts.limit || 5;
 
-  // Окно свежести + дедуп + не больше одного пункта на блогера + топ-5 от свежего к старому
+  // Окно свежести 72ч -> 168ч, один пункт на блогера, порядок по подписчикам.
   const pick = (hours) => {
     const cutoff = Date.now() - hours * 3600 * 1000;
-    const byKey = new Map();
+    const byName = new Map();
     for (const it of raw) {
       const t = Date.parse(it.published);
       if (!Number.isFinite(t) || t < cutoff) continue;
-      if (seen.has(it.key) || byKey.has(it.key)) continue;
-      byKey.set(it.key, it);
+      if (seen.has(it.key)) continue;
+      const prev = byName.get(it.name);
+      if (!prev || Date.parse(it.published) > Date.parse(prev.published)) byName.set(it.name, it);
     }
-    const all = [...byKey.values()].sort((a, c) => Date.parse(c.published) - Date.parse(a.published));
-    const perName = new Map();
-    for (const it of all) if (!perName.has(it.name)) perName.set(it.name, it);
-    return [...perName.values()].sort((a, c) => Date.parse(c.published) - Date.parse(a.published)).slice(0, 5);
+    return [...byName.values()]
+      .sort((a, c) => (c.subs - a.subs) || (Date.parse(c.published) - Date.parse(a.published)))
+      .slice(0, limit);
   };
 
   let items = pick(72);
   if (items.length < 3) items = pick(168);
   if (items.length < 3) return { items: [], changed };
   return { items, changed };
+}
+
+// ---- Исследования: Europe PMC (PubMed + Cochrane, без ключа) ----
+
+const EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
+const DESIGNS = '(PUB_TYPE:"Randomized Controlled Trial" OR PUB_TYPE:"Systematic Review" OR PUB_TYPE:"Meta-Analysis")';
+
+// Служебные слова из заголовков RCT: по ним аналог найдётся где угодно, только не по теме.
+const SCI_STOP = new Set(["effects", "effect", "effective", "randomized", "randomised", "controlled", "trial", "trials",
+  "study", "studies", "systematic", "review", "meta", "analysis", "versus", "among", "adults", "older",
+  "young", "women", "men", "male", "female", "human", "humans", "results", "background", "methods",
+  "conclusion", "conclusions", "objective", "purpose", "design", "setting", "participants", "group",
+  "groups", "outcomes", "intervention", "compared", "association", "associated", "role", "impact", "using"]);
+
+const ymd = (d) => d.toISOString().slice(0, 10);
+
+async function epmc(query, sort, size = 25) {
+  const url = EPMC + "?query=" + encodeURIComponent(query)
+    + "&format=json&resultType=core&pageSize=" + size
+    + (sort ? "&sort=" + encodeURIComponent(sort) : "");
+  const j = JSON.parse(await fetchText(url));
+  return (j.resultList && j.resultList.result) || [];
+}
+
+function paperOf(r) {
+  if (!r) return null;
+  const id = String(r.pmid || r.pmcid || r.doi || "").trim();
+  if (!id) return null; // без идентификатора дедуп схлопнул бы все такие записи в один ключ
+  const key = (r.pmid ? "pmid:" : r.pmcid ? "pmcid:" : "doi:") + id;
+  const journal = (r.journalInfo && r.journalInfo.journal && r.journalInfo.journal.title)
+    || (r.journalInfo && r.journalInfo.journalIssue && r.journalInfo.journalIssue.journalIssueType) || "";
+  const abstract = decodeEntities(String(r.abstractText || ""))
+    .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const date = String(r.firstPublicationDate || r.pubYear || "").slice(0, 10);
+  const url = r.pmid ? "https://europepmc.org/article/MED/" + r.pmid
+    : ("https://europepmc.org/article/PMC/" + String(r.pmcid));
+  return {
+    key, pmid: r.pmid || "", pmcid: r.pmcid || "", doi: r.doi || "",
+    title: decodeEntities(String(r.title || "")).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(),
+    abstract, journal: String(journal || "").trim(), date, url,
+    cited: Number(r.citedByCount) || 0,
+  };
+}
+
+// Новое исследование по теме. Окно расширяется 30 -> 90 -> 365 дней, пока не найдётся.
+// Сортировка P_PDATE_D desc: с FIRST_PDATE desc Europe PMC отдаёт 503 (проверено).
+export async function getResearch(state, queries, opts = {}) {
+  const seen = new Set(state.seen_research || []);
+  const windows = opts.windows || [30, 90, 365];
+  const to = new Date();
+  for (const days of windows) {
+    const from = new Date(Date.now() - days * 86400000);
+    for (const item of queries || []) {
+      const q = `(${item.q}) AND ${DESIGNS} AND FIRST_PDATE:[${ymd(from)} TO ${ymd(to)}] AND LANG:"eng"`;
+      let rows = [];
+      try { rows = await epmc(q, "P_PDATE_D desc", 25); }
+      catch (err) { console.log("EPMC: " + err.message); }
+      await sleep(450);
+      for (const r of rows) {
+        const p = paperOf(r);
+        if (!p || seen.has(p.key)) continue;
+        if (p.abstract.length < 400) continue; // без абстракта писать не о чем
+        const low = (p.title + " " + p.abstract).toLowerCase();
+        const must = item.must || [];
+        if (must.length && !must.some((w) => low.includes(String(w).toLowerCase()))) continue;
+        p.topic = item.q;
+        p.must = must;
+        p.windowDays = days;
+        return { paper: p, changed: false };
+      }
+    }
+  }
+  return { paper: null, changed: false };
+}
+
+// Похожее старое исследование: ищем по общей предметной фразе из заголовка
+// («resistance training»), а не по отдельным словам. Иначе совпадают «training»
+// и «failure» из разных смыслов — и в пост попадает чужая работа.
+export async function getResearchAnalog(paper, minDays = 365) {
+  if (!paper) return null;
+  const anchor = Date.parse(paper.date || "") || Date.now();
+  const to = new Date(anchor - minDays * 86400000);
+  if (to.getTime() < Date.parse("2000-01-01")) return null;
+
+  const toks = String(paper.title).toLowerCase().match(/[a-z]{4,}/g) || [];
+  const pairs = [];
+  for (let i = 0; i < toks.length - 1; i++) {
+    const a = toks[i], b = toks[i + 1];
+    if (SCI_STOP.has(a) || SCI_STOP.has(b)) continue;
+    pairs.push([a, b]);
+  }
+  if (!pairs.length) return null; // сравнивать не по чему — сравнение не пишем
+
+  for (const [a, b] of pairs.slice(0, 4)) {
+    const q = `("${a} ${b}") AND FIRST_PDATE:[2000-01-01 TO ${ymd(to)}] AND LANG:"eng"`;
+    let rows = [];
+    try { rows = await epmc(q, "", 25); }
+    catch (err) { console.log("EPMC аналог: " + err.message); continue; }
+    await sleep(450);
+
+    for (const r of rows) {
+      const p = paperOf(r);
+      if (!p || p.key === paper.key) continue;
+      if (p.abstract.length < 400) continue;
+      if (/statement|guideline|checklist|reporting|protocol|consensus/i.test(p.title)) continue;
+      const low = p.title.toLowerCase();
+      const root = (w) => w.slice(0, Math.max(4, w.length - 1));
+      if (!low.includes(root(a)) || !low.includes(root(b))) continue;
+      const gap = (anchor - Date.parse(p.date || "")) / 86400000;
+      if (!Number.isFinite(gap) || gap < minDays) continue;
+      return p;
+    }
+  }
+  return null;
 }

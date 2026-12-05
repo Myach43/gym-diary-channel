@@ -22,8 +22,37 @@ export function htmlToPlain(html) {
 export function nameStem(name) {
   const clean = String(name).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
   const words = clean.split(" ").filter(Boolean);
-  if (words.length >= 2) return words[words.length - 1].toLowerCase().replace(/[аеёиоуыэюя]$/, "");
-  return clean.toLowerCase();
+  // Латинские бренды («LITVINOV FIT», «your fit») берём целиком: иначе у обоих
+  // стем «fit», и гейт путает каналы.
+  if (words.length >= 2 && words.every((w) => /^[A-Za-z0-9._-]+$/.test(w))) return clean.toLowerCase();
+  const strip = (w) => {
+    const word = w.toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}]+$/u, "");
+    return word.replace(/[аеёиоуыэюя]$/, "").replace(/[ьй]$/, "");
+  };
+  return strip(words[words.length - 1]);
+}
+
+// plain-откат: сохранить адрес ссылки, иначе источник теряется.
+export function plainWithLinks(html) {
+  const withUrls = String(html).replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, u, t) => t + " (" + u + ")");
+  return htmlToPlain(withUrls);
+}
+
+// Научные числа: абсолютный допуск ±1 недопустим (p=0.05 и p=0.9 различаются на 0.85).
+// Мелкие (p-value, размер эффекта) сравниваем с мелкими, крупные (n, %, кг) — с крупными:
+// иначе 0.9 «округляется» до 1 из даты публикации.
+export function nearSourceSci(v, set) {
+  for (const s of set) {
+    const w = Number(String(s).replace(",", "."));
+    if (!Number.isFinite(w)) continue;
+    if (v === w) return true;
+    const small = Math.abs(v) < 1 && Math.abs(w) < 1;
+    const big = Math.abs(v) >= 1 && Math.abs(w) >= 1;
+    if (!small && !big) continue;
+    const tol = small ? Math.max(0.005, Math.abs(w) * 0.02) : Math.max(0.5, Math.abs(w) * 0.05);
+    if (Math.abs(v - w) <= tol) return true;
+  }
+  return false;
 }
 
 // Простая разметка модели -> Telegram HTML. Порядок по ТЗ: экранировать всё, потом вернуть разметку.
@@ -103,6 +132,56 @@ export function toRichMarkdown(raw, task) {
   return t;
 }
 
+// Маркер ссылки. Три формы, все рабочие:
+//   [[1]]фраза[[/1]]        — явная пара;
+//   [[1]]фраза.             — ссылка до конца предложения;
+//   фраза [[1]].            — модель любит ставить маркер в конец: ссылка на всё предложение.
+// Последняя форма нужна потому, что маленькая модель стабильно «цитирует» в конце фразы.
+export function markerSpan(text, n) {
+  const s = String(text);
+  const tag = "[[" + n + "]]";
+  const i = s.indexOf(tag);
+  if (i < 0) return null;
+  const after = i + tag.length;
+  const closeTag = "[[/" + n + "]]";
+  const close = s.indexOf(closeTag, after);
+
+  if (close >= 0) {
+    return { from: i, to: close + closeTag.length, label: s.slice(after, close).trim() };
+  }
+  const rest = s.slice(after);
+  const m = /[.!?\n]/.exec(rest);
+  const stop = m ? after + m.index : s.length;
+  const forward = s.slice(after, stop).trim();
+  if (forward) return { from: i, to: stop, label: forward };
+
+  // Маркер стоит после фразы: берём предложение перед ним.
+  const before = s.slice(0, i);
+  const bm = /(?:^|[.!?\n])([^.!?\n]*)$/.exec(before);
+  const seg = bm ? bm[1] : before;
+  if (!seg.trim()) return null;
+  return { from: i - seg.length, to: after, label: seg.trim() };
+}
+
+export function markerBody(text, n) {
+  const span = markerSpan(text, n);
+  if (!span) return null;
+  return String(span.label).replace(/\*\*/g, "").trim();
+}
+
+export function markerProblem(text, n) {
+  const body = markerBody(text, n);
+  if (body === null) return "нет маркера [[" + n + "]]";
+  if (!body) return "маркер пустой";
+  if (body.length > 200) return "фраза для ссылки длиннее 200 знаков";
+  if (!/[\p{L}]{3}/u.test(body)) return "в маркере нет слов";
+  return "";
+}
+
+export function markerOk(text, n) {
+  return !markerProblem(text, n);
+}
+
 // Гейты по ТЗ. raw — текст модели, finalHtml — готовый пост со ссылками от скрипта.
 export function runGates(raw, finalHtml, task, people) {
   const errors = [];
@@ -133,7 +212,8 @@ export function runGates(raw, finalHtml, task, people) {
   if (nE > task.emojiMax) errors.push("эмодзи " + nE + " > " + task.emojiMax);
 
   const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
-  const bullets = lines.filter((l) => l.startsWith("•"));
+  // Маркер пункта один для дайджеста и подборки — «• »: так написано в системном промпте.
+  const bullets = lines.filter((l) => l.startsWith("• "));
   const anyList = lines.filter((l) => /^(?:[•\-–*]|\d+[.)])\s+/.test(l));
 
   // Запрещённые зачины: анонс вместо ставки.
@@ -146,20 +226,34 @@ export function runGates(raw, finalHtml, task, people) {
   if (task.type === "digest" || task.type === "bloggers") {
     if (anyList.length !== bullets.length) errors.push("маркер только •");
     if (bullets.length !== task.items.length) errors.push("пунктов " + bullets.length + ", нужно " + task.items.length);
-    if (lines[0] && lines[0].startsWith("•")) errors.push("сначала вступление, потом пункты");
+    if (lines[0] && lines[0].startsWith("• ")) errors.push("сначала вступление, потом пункты");
     // Финальный вердикт отдельной строкой после пунктов.
-    if (lines.length && lines[lines.length - 1].startsWith("•")) errors.push("нужен финальный вердикт отдельной строкой");
+    if (lines.length && lines[lines.length - 1].startsWith("• ")) errors.push("нужен финальный вердикт отдельной строкой");
   } else if (anyList.length) {
     errors.push("списки разрешены только в дайджесте и подборке блогеров");
   }
 
-  // Подборка блогеров: в пункте i — стем имени блогера i, имя есть в people.md.
+  // Подборка блогеров: в пункте i — имя блогера в начале строки (вне маркеров) и стем.
   if (task.type === "bloggers") {
     task.items.forEach((it, i) => {
       if (!people.includes(it.name)) errors.push("блогера нет в people.md: " + it.name);
       const stem = nameStem(it.name);
-      if (bullets[i] && !bullets[i].toLowerCase().includes(stem)) errors.push("в пункте " + (i + 1) + " нет имени: " + it.name);
+      const rawBody = bullets[i] ? bullets[i].slice(2).trim() : "";
+      // Модель иногда ставит маркер перед именем: для проверок имени его снимаем.
+      const body = rawBody.replace(/^\[\[\d+\]\]\s*/, "");
+      if (body && !body.toLowerCase().includes(stem)) errors.push("в пункте " + (i + 1) + " нет имени: " + it.name);
+      if (body && !body.toLowerCase().startsWith(it.name.toLowerCase())) errors.push("пункт " + (i + 1) + " должен начинаться с имени: " + it.name);
+      const problem = markerProblem(rawBody, i + 1);
+      if (body && problem) errors.push("пункт " + (i + 1) + ": " + problem);
     });
+  }
+
+  // Исследование: ссылку на источник ставит скрипт по названию журнала,
+  // поэтому маркеры от модели здесь не требуются. Проверяем размер выборки —
+  // иначе пост «учёные выяснили» ни о ком.
+  if (task.type === "research") {
+    const sample = /(?:участник|человек|людей|пациент|добровольц|испытуем|мужчин|женщин)[^.\n]{0,50}?\d|\d[^.\n]{0,50}?(?:участник|человек|людей|пациент|добровольц|испытуем)/i;
+    if (!sample.test(raw)) errors.push("нет размера выборки (сколько человек участвовало)");
   }
 
   for (const w of ["революц", "уникальн", "инновацион"]) if (low.includes(w)) errors.push("запрещённое слово: " + w);
@@ -169,7 +263,7 @@ export function runGates(raw, finalHtml, task, people) {
   if (task.noExclaim && raw.includes("!")) errors.push("восклицательный знак");
   if (task.spoilerCheck && /оказалось|доказал|выяснил|итог/.test(low)) errors.push("спойлер в видео-посте");
 
-  if (task.mustInclude && !raw.includes(task.mustInclude)) errors.push("нет обязательной фразы: " + task.mustInclude);
+  if (task.mustInclude && !low.includes(task.mustInclude.toLowerCase())) errors.push("нет обязательной фразы: " + task.mustInclude);
   if (task.authorForm) {
     if (!people.includes(task.authorForm)) errors.push("автора нет в people.md: " + task.authorForm);
     else if (task.type === "video") {
@@ -183,6 +277,11 @@ export function runGates(raw, finalHtml, task, people) {
     for (const n of nums) {
       const key = n.replace(",", ".");
       const alt = /^\d+$/.test(key) ? String(Number(key)) : key;
+      if (task.type === "research") {
+        // Научные числа — строго: p=0.05 и p=0.9 не должны проходить друг за друга.
+        if (!nearSourceSci(Number(key), task.numbers)) errors.push("число не из источника: " + n);
+        continue;
+      }
       if (!task.numbers.has(key) && !task.numbers.has(alt)) errors.push("число не из источника: " + n);
     }
   }
