@@ -66,6 +66,28 @@ export function convert(raw) {
   return { html: text, errors };
 }
 
+// Модель пишет простой текст: **жирный** и «• » для пунктов.
+// Rich-markdown понимает **жирный** как есть, а список — только через «- ».
+// Вердикт дайджеста и подборки — отдельной цитатой под разделителем.
+export function toRichMarkdown(raw, task) {
+  let t = String(raw).replace(/\r/g, "").trim();
+  const arr = t.split("\n").map((l) => l.replace(/^\s*•\s?/, "- "));
+  t = arr.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  if (task && (task.type === "digest" || task.type === "bloggers")) {
+    const lines = t.split("\n");
+    let i = lines.length - 1;
+    while (i >= 0 && !lines[i].trim()) i--;
+    if (i >= 0 && lines[i].trim() && !lines[i].trim().startsWith("- ")) {
+      lines[i] = "> " + lines[i].trim();
+      lines.splice(i, 0, "", "---", "");
+    }
+    t = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  return t;
+}
+
 // Гейты по ТЗ. raw — текст модели, finalHtml — готовый пост со ссылками от скрипта.
 export function runGates(raw, finalHtml, task, people) {
   const errors = [];

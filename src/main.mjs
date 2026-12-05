@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { convert, runGates, escapeHtml } from "./format.mjs";
+import { convert, runGates, escapeHtml, toRichMarkdown } from "./format.mjs";
 import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, callModel } from "./prompts.mjs";
 
@@ -39,11 +39,8 @@ function appKeyboard(task, cfg) {
   return null;
 }
 
-async function tgSend(token, chatId, text, html, keyboard) {
-  const payload = { chat_id: chatId, text };
-  if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { is_disabled: true }; }
-  if (keyboard) payload.reply_markup = keyboard;
-  const res = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+async function tgCall(token, method, payload) {
+  const res = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -52,6 +49,20 @@ async function tgSend(token, chatId, text, html, keyboard) {
   const j = await res.json().catch(() => ({}));
   if (!j.ok) throw new Error("Telegram: " + (j.description || "HTTP " + res.status));
   return j.result;
+}
+
+async function tgSend(token, chatId, text, html, keyboard) {
+  const payload = { chat_id: chatId, text };
+  if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { is_disabled: true }; }
+  if (keyboard) payload.reply_markup = keyboard;
+  return tgCall(token, "sendMessage", payload);
+}
+
+// Rich-сообщение: своя разметка (markdown), 32 768 символов, списки и таблицы.
+async function tgSendRich(token, chatId, markdown, keyboard) {
+  const payload = { chat_id: chatId, rich_message: { markdown } };
+  if (keyboard) payload.reply_markup = keyboard;
+  return tgCall(token, "sendRichMessage", payload);
 }
 
 async function main() {
@@ -276,7 +287,7 @@ async function main() {
   }
 
   // --- Сборка: ссылки добавляет скрипт, не модель ---
-  const { final, links } = assemble(draft, task, cfg);
+  const { final, rich, links } = assemble(draft, task, cfg);
   const linkErrors = links.filter((l) => !LINK_OK.test(l)).map((l) => "ссылка вне белого списка: " + l);
   const gate = runGates(draft, final, task, people);
   const errors = [...gate.errors, ...linkErrors];
@@ -308,16 +319,21 @@ async function main() {
     return;
   }
 
-  // --- Публикация ---
+  // --- Публикация: rich, при отказе — обычный HTML, при отказе кнопки — без неё ---
   const kb = appKeyboard(task, cfg);
+  const chat = cfg.channel_chat_id || "-1005699166415";
   try {
     try {
-      await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true, kb);
-    } catch (err) {
-      // Кнопка — украшение, а не смысл: если Telegram её не принял, пост всё равно выходит.
-      if (!kb) throw err;
-      log("кнопка отклонена Telegram (" + err.message + ") — повтор без неё");
-      await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true, null);
+      await tgSendRich(token, chat, rich, kb);
+    } catch (eRich) {
+      log("rich не прошёл (" + eRich.message + ") — пробую обычный HTML");
+      try {
+        await tgSend(token, chat, final, true, kb);
+      } catch (eHtml) {
+        if (!kb) throw eHtml;
+        log("кнопка отклонена Telegram (" + eHtml.message + ") — повтор без неё");
+        await tgSend(token, chat, final, true, null);
+      }
     }
   } catch (err) {
     const n = (state.failures[task.key] || 0) + 1;
@@ -338,13 +354,23 @@ async function main() {
 function assemble(raw, t, cfg) {
   const { html } = convert(raw);
   let final = html;
+  let rich = toRichMarkdown(raw, t);
   const links = [];
   const href = (u) => (u.startsWith("http") ? u : "https://" + u);
-  if (t.type === "expertise") { final += "\n\nРазбор целиком: " + t.link; links.push(t.link); }
-  else if (t.type === "video") { final += "\n\n" + t.link; links.push(t.link); }
+  const labelOf = (it) => t.type === "bloggers"
+    ? ({ yt: "YouTube", tg: "Telegram", news: "Источник" }[it.kind] || "Источник")
+    : (it.source || "источник");
+
+  // Владелец: ссылка на разбор ЖЖГИСЬ ушла в красную кнопку, в тексте её нет.
+  if (t.type === "expertise") { links.push(t.link); }
+  else if (t.type === "video") {
+    final += "\n\n" + t.link;
+    rich += "\n\n" + href(t.link);
+    links.push(t.link);
+  }
   // Посты про функцию и совет идут БЕЗ ссылки на приложение: владелец запретил
-  // (05.12.2026). Ссылки остаются только там, где они несут смысл: разбор ЖЖГИСЬ,
-  // видео и пункты дайджеста/подборки.
+  // (05.12.2026). Ссылки остаются только там, где они несут смысл: видео
+  // и пункты дайджеста/подборки.
   else if (t.type === "digest" || t.type === "bloggers") {
     let i = 0;
     final = final.split("\n").map((l) => {
@@ -352,15 +378,21 @@ function assemble(raw, t, cfg) {
         const it = t.items[i++];
         const url = it.link || it.url;
         links.push(url);
-        const label = t.type === "bloggers"
-          ? ({ yt: "YouTube", tg: "Telegram", news: "Источник" }[it.kind] || "Источник")
-          : (it.source || "источник");
-        return l + ' — <a href="' + escapeHtml(href(url)) + '">' + escapeHtml(label) + "</a>";
+        return l + ' — <a href="' + escapeHtml(href(url)) + '">' + escapeHtml(labelOf(it)) + "</a>";
+      }
+      return l;
+    }).join("\n");
+
+    let j = 0;
+    rich = rich.split("\n").map((l) => {
+      if (l.trim().startsWith("- ") && j < t.items.length) {
+        const it = t.items[j++];
+        return l + " — [" + labelOf(it) + "](" + href(it.link || it.url) + ")";
       }
       return l;
     }).join("\n");
   }
-  return { final, links };
+  return { final, rich, links };
 }
 
 main().catch((err) => { log("Фатально:", err.message); process.exit(1); });
