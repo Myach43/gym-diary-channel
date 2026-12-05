@@ -74,6 +74,21 @@ export function toRichMarkdown(raw, task) {
   const arr = t.split("\n").map((l) => l.replace(/^\s*•\s?/, "- "));
   t = arr.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 
+  // Заголовок поста: первый жирный лид становится настоящим заголовком rich-разметки.
+  // У дайджеста и подборки лид не жирный — делаем заголовком первую строку, если она короткая.
+  {
+    const lines = t.split("\n");
+    const k = lines.findIndex((l) => l.trim());
+    if (k >= 0) {
+      const bold = lines[k].trim().match(/^\*\*(.+?)\*\*[:.]?$/);
+      const plain = lines[k].trim();
+      if (bold) lines[k] = "## " + bold[1].trim();
+      else if (task && (task.type === "digest" || task.type === "bloggers") && plain.length <= 120 && !plain.startsWith("- "))
+        lines[k] = "## " + plain;
+      t = lines.join("\n");
+    }
+  }
+
   if (task && (task.type === "digest" || task.type === "bloggers")) {
     const lines = t.split("\n");
     let i = lines.length - 1;

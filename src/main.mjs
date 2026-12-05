@@ -27,14 +27,20 @@ const union = (...sets) => new Set([...sets].flatMap((s) => [...s]));
 
 // Кнопка под постом вместо голой ссылки в тексте.
 // Цвета: primary (синяя) | success (зелёная) | danger (красная) | без поля — обычная.
-// Владелец: синяя «Открыть дневник» только у функций, красная «Экспертиза» у разборов.
-function appKeyboard(task, cfg) {
-  if (task.type === "feature" && cfg.app_url) {
-    return { inline_keyboard: [[{ text: "Открыть дневник", url: cfg.app_url, style: "primary" }]] };
+// Владелец: синяя «Открыть дневник» только у функций (ведёт в бота приложения),
+// красная «Экспертиза» у разборов, у видео — обычная «Смотреть».
+const APP_TG = "https://t.me/gym_diary_43_bot";
+
+function appKeyboard(task) {
+  const href = (u) => (u.startsWith("http") ? u : "https://" + u);
+  if (task.type === "feature") {
+    return { inline_keyboard: [[{ text: "Открыть дневник", url: APP_TG, style: "primary" }]] };
   }
   if (task.type === "expertise" && task.link) {
-    const url = task.link.startsWith("http") ? task.link : "https://" + task.link;
-    return { inline_keyboard: [[{ text: "Экспертиза", url, style: "danger" }]] };
+    return { inline_keyboard: [[{ text: "Экспертиза", url: href(task.link), style: "danger" }]] };
+  }
+  if (task.type === "video" && task.link) {
+    return { inline_keyboard: [[{ text: "Смотреть", url: href(task.link) }]] };
   }
   return null;
 }
@@ -362,12 +368,8 @@ function assemble(raw, t, cfg) {
     : (it.source || "источник");
 
   // Владелец: ссылка на разбор ЖЖГИСЬ ушла в красную кнопку, в тексте её нет.
-  if (t.type === "expertise") { links.push(t.link); }
-  else if (t.type === "video") {
-    final += "\n\n" + t.link;
-    rich += "\n\n" + href(t.link);
-    links.push(t.link);
-  }
+  // Владелец (05.12.2026): у видео ссылка тоже уходит в кнопку «Смотреть».
+  if (t.type === "expertise" || t.type === "video") { links.push(t.link); }
   // Посты про функцию и совет идут БЕЗ ссылки на приложение: владелец запретил
   // (05.12.2026). Ссылки остаются только там, где они несут смысл: видео
   // и пункты дайджеста/подборки.
