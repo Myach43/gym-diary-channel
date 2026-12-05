@@ -26,10 +26,17 @@ const small = () => new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
 const union = (...sets) => new Set([...sets].flatMap((s) => [...s]));
 
 // Кнопка под постом вместо голой ссылки в тексте.
-// style: primary (синяя) | success (зелёная) | danger (красная) | без поля — обычная.
-function appKeyboard(cfg) {
-  if (!cfg.app_url) return null;
-  return { inline_keyboard: [[{ text: "Открыть дневник", url: cfg.app_url, style: "primary" }]] };
+// Цвета: primary (синяя) | success (зелёная) | danger (красная) | без поля — обычная.
+// Владелец: синяя «Открыть дневник» только у функций, красная «Экспертиза» у разборов.
+function appKeyboard(task, cfg) {
+  if (task.type === "feature" && cfg.app_url) {
+    return { inline_keyboard: [[{ text: "Открыть дневник", url: cfg.app_url, style: "primary" }]] };
+  }
+  if (task.type === "expertise" && task.link) {
+    const url = task.link.startsWith("http") ? task.link : "https://" + task.link;
+    return { inline_keyboard: [[{ text: "Экспертиза", url, style: "danger" }]] };
+  }
+  return null;
 }
 
 async function tgSend(token, chatId, text, html, keyboard) {
@@ -302,7 +309,7 @@ async function main() {
   }
 
   // --- Публикация ---
-  const kb = (task.type === "tip" || task.type === "feature") ? appKeyboard(cfg) : null;
+  const kb = appKeyboard(task, cfg);
   try {
     try {
       await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true, kb);
