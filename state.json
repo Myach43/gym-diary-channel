@@ -1,6 +1,19 @@
 {
   "last_tg_id": 1687,
-  "last_video_id": {},
+  "last_video_id": {
+    "Theolefirenko": {
+      "id": "SvN0ydUY2y8",
+      "published": "2026-12-03T15:55:59+00:00"
+    },
+    "veryomina": {
+      "id": "1x7FEefNBzI",
+      "published": "2026-12-04T16:04:59+00:00"
+    },
+    "IgorVoitenkoWorkout": {
+      "id": "SThRIMK-sfs",
+      "published": "2026-12-04T17:42:15+00:00"
+    }
+  },
   "yt_channel_ids": {
     "veryomina": "UC8NnhnWIdis9aetrRNqwoeQ",
     "Tulupavel": "UCeu2lshq_tvjS3NIv7nJ5gg",
@@ -15,7 +28,7 @@
   },
   "queue_index": 0,
   "weeks": {
-    "friday": "2026-11-23",
+    "friday": "2026-11-30",
     "bloggers": "2026-11-30"
   },
   "failures": {},
@@ -26,5 +39,5 @@
     "tg:sjbodyfit:8277",
     "yt:SvN0ydUY2y8"
   ],
-  "last_publish_at": "2026-12-04T18:14:00Z"
+  "last_publish_at": "2026-12-05T06:21:32.988Z"
 }
