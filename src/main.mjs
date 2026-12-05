@@ -25,9 +25,17 @@ function numsOf(s) {
 const small = () => new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
 const union = (...sets) => new Set([...sets].flatMap((s) => [...s]));
 
-async function tgSend(token, chatId, text, html) {
+// Кнопка под постом вместо голой ссылки в тексте.
+// style: primary (синяя) | success (зелёная) | danger (красная) | без поля — обычная.
+function appKeyboard(cfg) {
+  if (!cfg.app_url) return null;
+  return { inline_keyboard: [[{ text: "Открыть дневник", url: cfg.app_url, style: "primary" }]] };
+}
+
+async function tgSend(token, chatId, text, html, keyboard) {
   const payload = { chat_id: chatId, text };
   if (html) { payload.parse_mode = "HTML"; payload.link_preview_options = { is_disabled: true }; }
+  if (keyboard) payload.reply_markup = keyboard;
   const res = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -294,8 +302,16 @@ async function main() {
   }
 
   // --- Публикация ---
+  const kb = (task.type === "tip" || task.type === "feature") ? appKeyboard(cfg) : null;
   try {
-    await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true);
+    try {
+      await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true, kb);
+    } catch (err) {
+      // Кнопка — украшение, а не смысл: если Telegram её не принял, пост всё равно выходит.
+      if (!kb) throw err;
+      log("кнопка отклонена Telegram (" + err.message + ") — повтор без неё");
+      await tgSend(token, cfg.channel_chat_id || "-1005699166415", final, true, null);
+    }
   } catch (err) {
     const n = (state.failures[task.key] || 0) + 1;
     state.failures[task.key] = n; dirty = true;
