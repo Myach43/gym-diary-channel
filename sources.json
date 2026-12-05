@@ -28,11 +28,11 @@
     { "handle": "@tatwole", "name": "Татвол", "subs": 802000 }
   ],
   "research_queries": [
-    { "q": "protein intake AND (muscle mass OR hypertrophy OR resistance training)", "must": ["protein"] },
-    { "q": "creatine supplementation AND (strength OR muscle mass)", "must": ["creatine"] },
-    { "q": "resistance training AND (older adults OR sarcopenia OR muscle strength)", "must": ["resistance training", "strength training"] },
-    { "q": "sleep duration AND (body weight OR body composition OR metabolism)", "must": ["sleep"] },
-    { "q": "daily step count AND (mortality OR cardiovascular)", "must": ["step"] },
-    { "q": "time-restricted eating AND (weight loss OR body composition)", "must": ["restricted", "intermittent fasting", "eating window"] }
+    { "q": "protein intake AND (muscle mass OR hypertrophy OR resistance training)", "must": ["protein"], "analog_theme": ["protein intake", "protein supplementation", "muscle protein synthesis"] },
+    { "q": "creatine supplementation AND (strength OR muscle mass)", "must": ["creatine"], "analog_theme": ["creatine supplementation", "creatine monohydrate", "creatine"] },
+    { "q": "resistance training AND (older adults OR sarcopenia OR muscle strength)", "must": ["resistance training", "strength training"], "analog_theme": ["older adults", "frail", "sarcopenia"] },
+    { "q": "sleep duration AND (body weight OR body composition OR metabolism)", "must": ["sleep"], "analog_theme": ["sleep deprivation", "sleep restriction", "sleep duration"] },
+    { "q": "daily step count AND (mortality OR cardiovascular)", "must": ["step"], "analog_theme": ["daily steps", "steps per day", "step count"] },
+    { "q": "time-restricted eating AND (weight loss OR body composition)", "must": ["restricted", "intermittent fasting", "eating window"], "analog_theme": ["time-restricted eating", "time-restricted feeding", "intermittent fasting", "eating window"] }
   ]
 }

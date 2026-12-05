@@ -399,6 +399,7 @@ export async function getResearch(state, queries, opts = {}) {
         if (must.length && !must.some((w) => low.includes(String(w).toLowerCase()))) continue;
         p.topic = item.q;
         p.must = must;
+        p.analogTheme = Array.isArray(item.analog_theme) ? item.analog_theme : [];
         p.windowDays = days;
         return { paper: p, changed: false };
       }
@@ -412,6 +413,25 @@ export async function getResearch(state, queries, opts = {}) {
 // и «failure» из разных смыслов — и в пост попадает чужая работа.
 export async function getResearchAnalog(paper, minDays = 365) {
   if (!paper) return null;
+
+  // Дефисы и тире не должны мешать («time restricted» = «time-restricted»),
+  // а «creatine kinase» — маркер повреждения мышц, а не добавка креатина.
+  const norm = (s) => String(s).toLowerCase()
+    .replace(/[-\u2010-\u2015]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/creatine kinase/g, "ck")
+    .trim();
+  const theme = (paper.analogTheme || []).map(norm).filter(Boolean);
+  if (!theme.length) return null; // темы нет — сравнение не пишем
+
+  // Тема должна подходить к самой свежей статье, иначе она не про этот запрос.
+  const selfAll = norm(paper.title + " " + paper.abstract);
+  const selfHits = theme.filter((t) => selfAll.includes(t)).length;
+  if (selfHits < 2) {
+    console.log(`аналог: тема запроса не совпала со статьёй (${selfHits}/${theme.length})`);
+    return null;
+  }
+
   const anchor = Date.parse(paper.date || "") || Date.now();
   const to = new Date(anchor - minDays * 86400000);
   if (to.getTime() < Date.parse("2000-01-01")) return null;
@@ -425,6 +445,13 @@ export async function getResearchAnalog(paper, minDays = 365) {
   }
   if (!pairs.length) return null; // сравнивать не по чему — сравнение не пишем
 
+  const stat = { scanned: 0, short: 0, service: 0, theme: 0, title: 0, old: 0 };
+  const report = () => console.log(
+    `аналог: просмотрено ${stat.scanned} | отклонено: короткий абстракт ${stat.short}, ` +
+    `служебный тип ${stat.service}, тема ${stat.theme}, нет темы в заголовке ${stat.title}, ` +
+    `младше ${minDays} дн. ${stat.old}`
+  );
+
   for (const [a, b] of pairs.slice(0, 4)) {
     const q = `("${a} ${b}") AND FIRST_PDATE:[2000-01-01 TO ${ymd(to)}] AND LANG:"eng"`;
     let rows = [];
@@ -435,15 +462,26 @@ export async function getResearchAnalog(paper, minDays = 365) {
     for (const r of rows) {
       const p = paperOf(r);
       if (!p || p.key === paper.key) continue;
-      if (p.abstract.length < 400) continue;
-      if (/statement|guideline|checklist|reporting|protocol|consensus/i.test(p.title)) continue;
+      stat.scanned++;
+      if (p.abstract.length < 400) { stat.short++; continue; }
+      if (/statement|guideline|checklist|reporting|protocol|consensus/i.test(p.title)) { stat.service++; continue; }
+
+      const lowTitle = norm(p.title);
+      const lowAll = norm(p.title + " " + p.abstract);
+      const hits = theme.filter((t) => lowAll.includes(t)).length;
+      const inTitle = theme.some((t) => lowTitle.includes(t));
+      if (hits < 2) { stat.theme++; continue; }
+      if (!inTitle) { stat.title++; continue; }
+
       const low = p.title.toLowerCase();
       const root = (w) => w.slice(0, Math.max(4, w.length - 1));
       if (!low.includes(root(a)) || !low.includes(root(b))) continue;
       const gap = (anchor - Date.parse(p.date || "")) / 86400000;
-      if (!Number.isFinite(gap) || gap < minDays) continue;
+      if (!Number.isFinite(gap) || gap < minDays) { stat.old++; continue; }
+      report();
       return p;
     }
   }
+  report();
   return null;
 }
