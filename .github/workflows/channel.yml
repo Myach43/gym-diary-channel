@@ -73,7 +73,10 @@ jobs:
             git commit -q -m "state: autopost"
             if ! git push -q origin HEAD:main; then
               sync_state
-              git push -q origin HEAD:main || echo "state не отправлен — уйдёт со следующим коммитом"
+              if ! git push -q origin HEAD:main; then
+                echo "state.json не отправлен — следующий запуск может повторить пост"
+                return 1
+              fi
             fi
           }
 
@@ -83,6 +86,9 @@ jobs:
 
           sync_state
           node src/main.mjs || echo "main.mjs завершился с ошибкой"
-          commit_state
+          if ! commit_state; then
+            echo "::error::state.json не сохранился в репозиторий — возможен повтор поста"
+            exit 1
+          fi
 
           echo "=== проход закончен ==="

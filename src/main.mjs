@@ -453,17 +453,17 @@ async function main() {
   const kb = appKeyboard(task);
   const chat = DRY ? OWNER_ID : (cfg.channel_chat_id || "-1005699166415");
   const srcUrl = task.link || "";
-  let path = "";
+  let sendPath = "";
   try {
     try {
       const res = await tgSendRich(token, chat, rich, kb);
-      path = "rich_ok";
+      sendPath = "rich_ok";
       log("rich ок, message_id", res && res.message_id);
     } catch (eRich) {
       log("rich не прошёл (" + eRich.message + ") — пробую обычный HTML");
       try {
         await tgSend(token, chat, final, true, kb);
-        path = "html_fallback";
+        sendPath = "html_fallback";
       } catch (eHtml) {
         if (!kb) throw eHtml;
         log("кнопка отклонена Telegram (" + eHtml.message + ") — повтор без неё");
@@ -472,7 +472,7 @@ async function main() {
           ? final + "\n\nИсточник: " + srcUrl
           : final;
         await tgSend(token, chat, withSrc, true, null);
-        path = "no_button";
+        sendPath = "no_button";
       }
     }
   } catch (err) {
@@ -483,16 +483,19 @@ async function main() {
     return; // state задачи НЕ обновляем (по ТЗ)
   }
 
-  // Каким путём ушёл пост: если rich не работает, это видно в статистике и в личке.
-  state.stats.tg[path] = (state.stats.tg[path] || 0) + 1;
-  if (path !== "rich_ok") await notify("Пост ушёл не через rich (" + path + "): " + task.key);
-
+  // Пост ушёл. Сначала фиксируем факт в state и сразу пишем файл, и только потом
+  // статистика и уведомления: если процесс упадёт дальше, дубля уже не будет.
   delete state.failures[task.key];
   state.last_publish_at = new Date().toISOString();
   delete state.last_alert_at;
   consume(task);
   save();
-  log("опубликовано:", task.type, task.key, "длина", len, "путь", path);
+
+  // Каким путём ушёл пост: если rich не работает, это видно в статистике и в личке.
+  state.stats.tg[sendPath] = (state.stats.tg[sendPath] || 0) + 1;
+  save();
+  if (sendPath !== "rich_ok") await notify("Пост ушёл не через rich (" + sendPath + "): " + task.key);
+  log("опубликовано:", task.type, task.key, "длина", len, "путь", sendPath);
 }
 
 main().catch((err) => { log("Фатально:", err.message); process.exit(1); });
