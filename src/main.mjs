@@ -118,7 +118,12 @@ async function main() {
   // В тестовом прогоне state не пишем: боевые недели и дедуп не должны сдвигаться.
   const save = () => {
     if (!dirty) return;
-    if (DRY) { log("DRY_RUN: state.json не записываю"); return; }
+    // В тесте пишем копию, чтобы проверить саму запись, но не сдвинуть боевой state.
+    if (DRY) {
+      fs.writeFileSync(path.join(ROOT, "state.dry.json"), JSON.stringify(state, null, 2) + "\n");
+      log("DRY_RUN: записал state.dry.json, боевой state.json не трогаю");
+      return;
+    }
     fs.writeFileSync(path.join(ROOT, "state.json"), JSON.stringify(state, null, 2) + "\n");
   };
   const notify = async (text) => {
