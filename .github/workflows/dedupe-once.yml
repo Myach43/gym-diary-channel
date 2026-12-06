@@ -39,24 +39,18 @@ jobs:
           echo "бот: @$BOT_NAME ($BOT_ID)"
 
           MEM=$(curl -s "$API/getChatMember" -d "chat_id=$CHAT" -d "user_id=$BOT_ID")
-          echo "статус бота в канале:"
-          echo "$MEM" | python3 -c 'import json,sys
-d=json.load(sys.stdin)
-if not d.get("ok"):
-    print("  ошибка:", d)
-else:
-    r=d["result"]
-    print("  status:", r.get("status"))
-    print("  can_delete_messages:", r.get("can_delete_messages"))
-    print("  can_post_messages:", r.get("can_post_messages"))'
+          echo "$MEM" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d.get("result") or {}; print("статус:", r.get("status"), "| can_delete_messages:", r.get("can_delete_messages"), "| can_post_messages:", r.get("can_post_messages"))'
 
-          ok=0; fail=0
+          ok=0
+          fail=0
           for id in $(seq "$FROM" $((TO-1))); do
             R=$(curl -s "$API/deleteMessage" -d "chat_id=$CHAT" -d "message_id=$id")
             if echo "$R" | grep -q '"ok":true'; then
-              echo "удалено $id"; ok=$((ok+1))
+              echo "удалено $id"
+              ok=$((ok+1))
             else
-              echo "не удалено $id: $R"; fail=$((fail+1))
+              echo "не удалено $id: $R"
+              fail=$((fail+1))
             fi
             sleep 0.4
           done
