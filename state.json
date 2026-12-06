@@ -6,8 +6,8 @@
       "published": "2026-12-03T15:55:59+00:00"
     },
     "veryomina": {
-      "id": "1x7FEefNBzI",
-      "published": "2026-12-04T16:04:59+00:00"
+      "id": "PSe6qSUMX0o",
+      "published": "2026-12-05T11:13:36+00:00"
     },
     "IgorVoitenkoWorkout": {
       "id": "SThRIMK-sfs",
@@ -29,7 +29,8 @@
   "queue_index": 0,
   "weeks": {
     "friday": "2026-11-30",
-    "bloggers": "2026-11-30"
+    "bloggers": "2026-11-30",
+    "video": "2026-11-30"
   },
   "failures": {},
   "seen_blogger": [
