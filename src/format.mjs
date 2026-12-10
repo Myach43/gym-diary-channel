@@ -299,3 +299,31 @@ export function runGates(raw, finalHtml, task, people) {
 
   return { ok: errors.length === 0, errors, len };
 }
+
+// Страховка от потери поста из-за пары лишних знаков: режем хвост по границе
+// предложения. Работаем по тексту модели, а не по HTML, чтобы не поехала разметка.
+export function fitLength(raw, task) {
+  const max = Number(task && task.lenMax) || 0;
+  const min = Number(task && task.lenMin) || 0;
+  if (!max) return raw;
+  const plain = htmlToPlain(convert(raw).html);
+  if (Array.from(plain).length <= max) return raw;
+
+  let text = String(raw).trimEnd();
+  let head = Array.from(text).slice(0, max).join("");
+  // 1) последний конец предложения в пределах лимита
+  const re = /[.!?…](?=\s|$)/gu;
+  let last = -1, m;
+  while ((m = re.exec(head))) last = m.index + 1;
+  const floor = Math.max(min, Math.floor(max * 0.6));
+  if (last > 0 && Array.from(head.slice(0, last)).length >= floor) head = head.slice(0, last);
+  else {
+    const sp = head.lastIndexOf(" ");
+    head = sp > 0 ? head.slice(0, sp) : head;
+  }
+  head = head.replace(/[\s,;:—–-]+$/u, "").trimEnd();
+  head = head.replace(/\s*\[\[\d+\]\]\s*$/u, "").trimEnd();
+  if (!head) return raw;
+  if (Array.from(htmlToPlain(convert(head).html)).length < min) return raw;
+  return head;
+}

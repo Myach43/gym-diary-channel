@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runGates } from "./format.mjs";
+import { runGates, fitLength } from "./format.mjs";
 import { assemble } from "./render.mjs";
 import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, getResearch, getResearchAnalog, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, repairPrompt, callModel } from "./prompts.mjs";
@@ -193,7 +193,7 @@ async function main() {
       mustInclude: "вышло новое видео",
       channel: v.ch.channel, person: v.ch.person, title, description,
       numbers: numsOf(v.e.title + " " + v.e.description),
-      checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 350,
+      checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 500,
       videoKey: v.key, published: v.e.published, videoId: v.e.videoId,
     };
   };
@@ -206,7 +206,7 @@ async function main() {
     title: (stripLinks(p.text).split("\n").map((l) => l.trim()).filter(Boolean)[0] || "Новое видео").slice(0, 200),
     description: stripLinks(p.text).slice(0, 600),
     numbers: numsOf(p.text + " " + p.date),
-    checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 350,
+    checkNumbers: true, spoilerCheck: true, emojiMax: 1, lenMin: 50, lenMax: 500,
     videoKey: "zh", published: p.date, videoId: String(p.id),
   });
   const mkResearch = async (extraQuery) => {
@@ -398,6 +398,17 @@ async function main() {
     ]);
     built = build(draft);
 
+    // Если единственная беда — «длина чуть больше потолка», подрезаем хвост
+    // и пересобираем: пост не должен теряться из-за пары знаков.
+    const fitIfLong = (d, b) => {
+      if (!b.errors.some((e) => e.startsWith("длина ")) || b.len <= task.lenMax) return [d, b];
+      const fitted = fitLength(d, task);
+      if (fitted === d) return [d, b];
+      const b2 = build(fitted);
+      return b2.errors.length < b.errors.length ? [fitted, b2] : [d, b];
+    };
+    [draft, built] = fitIfLong(draft, built);
+
     // Третий и последний вызов — ремонт по списку ошибок гейтов.
     if (built.errors.length) {
       log("гейты: " + built.errors.length + " ошибок, пробую ремонт");
@@ -408,6 +419,7 @@ async function main() {
       ]);
       const second = build(fixed);
       if (second.errors.length <= built.errors.length) { draft = fixed; built = second; }
+      [draft, built] = fitIfLong(draft, built);
     }
   } catch (err) {
     log("модель недоступна:", err.message);
@@ -441,8 +453,14 @@ async function main() {
     const n = (state.failures[task.key] || 0) + 1;
     state.failures[task.key] = n; dirty = true;
     log("гейты не пройдены: " + errors.join(" | "));
-    // Черновик с ошибками присылаем один раз, чтобы не спамить четыре раза подряд.
-    if (n === 1) await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
+    // Черновик и причину присылаем владельцу при каждом провале, но не чаще
+    // раза в 2 часа на одну задачу: иначе при проходе раз в 20 минут будет спам.
+    state.fail_notified = state.fail_notified || {};
+    const notifiedAt = Date.parse(state.fail_notified[task.key] || 0);
+    if (!(notifiedAt && Date.now() - notifiedAt < 2 * 3600 * 1000)) {
+      state.fail_notified[task.key] = new Date().toISOString(); dirty = true;
+      await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
+    }
     // После четырёх неудач — пауза, но слот НЕ закрываем: пост всё ещё нужен.
     if (n >= 4) {
       delete state.failures[task.key];

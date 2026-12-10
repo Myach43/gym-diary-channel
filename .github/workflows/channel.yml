@@ -85,6 +85,7 @@ jobs:
           printf '=== проход %02d:%02d МСК ===\n' $(( S / 3600 )) $(( (S % 3600) / 60 ))
 
           sync_state
+          node t/gates-self.mjs || echo "::warning::САМОПРОВЕРКА ПРОВАЛЕНА — см. лог выше"
           node src/main.mjs || echo "main.mjs завершился с ошибкой"
           if ! commit_state; then
             echo "::error::state.json не сохранился в репозиторий — возможен повтор поста"
