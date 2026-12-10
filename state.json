@@ -32,7 +32,9 @@
     "bloggers": "2026-11-30",
     "video": "2026-11-30"
   },
-  "failures": {},
+  "failures": {
+    "yt:Z9PPVHNE2kw": 1
+  },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
     "tg:tulupavel_fit:1811",
@@ -40,5 +42,14 @@
     "tg:sjbodyfit:8277",
     "yt:SvN0ydUY2y8"
   ],
-  "last_publish_at": "2026-12-05T06:21:32.988Z"
+  "last_publish_at": "2026-12-05T06:21:32.988Z",
+  "seen_research": [],
+  "stats": {
+    "tg": {
+      "rich_ok": 0,
+      "html_fallback": 0,
+      "no_button": 0
+    }
+  },
+  "last_alert_at": "2026-12-10T06:05:33.346Z"
 }
