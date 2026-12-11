@@ -31,7 +31,7 @@
   },
   "queue_index": 0,
   "weeks": {
-    "friday": "2026-11-30",
+    "friday": "2026-12-07",
     "bloggers": "2026-12-07",
     "video": "2026-12-07"
   },
@@ -48,11 +48,11 @@
     "yt:AcwH6xdgKxM",
     "yt:-ZSIkN8wWQw"
   ],
-  "last_publish_at": "2026-12-11T08:02:35.264Z",
+  "last_publish_at": "2026-12-11T16:01:55.697Z",
   "seen_research": [],
   "stats": {
     "tg": {
-      "rich_ok": 2,
+      "rich_ok": 3,
       "html_fallback": 0,
       "no_button": 0
     }
