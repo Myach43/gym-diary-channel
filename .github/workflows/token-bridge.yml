@@ -37,6 +37,13 @@ jobs:
           mb=json.load(open("mb.json")); r2=mb.get("result") or {}
           print("menu ok:", mb.get("ok"), "| type:", r2.get("type"), "| text:", r2.get("text"), "| url:", (r2.get("web_app") or {}).get("url"))
           PY
+      - name: api
+        run: |
+          set -euo pipefail
+          echo "health: $(curl -s -o h.json -w '%{http_code}' --max-time 20 https://zhelezny-api.zhelezny-dnevnik.workers.dev/api/health)"
+          cat h.json; echo
+          echo "me: $(curl -s -o m.json -w '%{http_code}' --max-time 20 https://zhelezny-api.zhelezny-dnevnik.workers.dev/api/me)"
+          cat m.json; echo
       - uses: actions/upload-artifact@v4
         with:
           name: enc
