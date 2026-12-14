@@ -6,6 +6,7 @@ import { runGates, fitLength } from "./format.mjs";
 import { assemble } from "./render.mjs";
 import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, getResearch, getResearchAnalog, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, repairPrompt, callModel } from "./prompts.mjs";
+import { shouldSkipTask, skipTask } from "./stall.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -460,6 +461,15 @@ async function main() {
     if (!(notifiedAt && Date.now() - notifiedAt < 2 * 3600 * 1000)) {
       state.fail_notified[task.key] = new Date().toISOString(); dirty = true;
       await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
+    }
+    // Та же статья дважды не прошла гейты — дальше просить её у модели бессмысленно:
+    // помечаем использованной и берём другую в следующем проходе. Слот не закрываем.
+    if (shouldSkipTask(task, n)) {
+      const keys = skipTask(state, task);
+      dirty = true;
+      await notify("Статья не проходит гейты 2 раза (" + task.key + "). Пометил её как использованную и возьму другую в следующем проходе. Слот не закрыт. Ключи: " + keys.join(", "));
+      save();
+      return;
     }
     // После четырёх неудач — пауза, но слот НЕ закрываем: пост всё ещё нужен.
     if (n >= 4) {
