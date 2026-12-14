@@ -29,15 +29,15 @@ jobs:
           set -euo pipefail
           curl -s --max-time 20 "https://api.telegram.org/bot$T/getWebhookInfo" > info.json
           python3 - <<'PY'
-import json
-d=json.load(open("info.json"))
-r=d.get("result") or {}
-print("ok:", d.get("ok"))
-print("url:", r.get("url"))
-print("pending:", r.get("pending_update_count"))
-print("allowed:", r.get("allowed_updates"))
-print("last_err:", r.get("last_error_message"))
-PY
+          import json
+          d=json.load(open("info.json"))
+          r=d.get("result") or {}
+          print("ok:", d.get("ok"))
+          print("url:", r.get("url"))
+          print("pending:", r.get("pending_update_count"))
+          print("allowed:", r.get("allowed_updates"))
+          print("last_err:", r.get("last_error_message"))
+          PY
       - name: probe
         env:
           W: ${{ secrets.WEBHOOK_SECRET }}
