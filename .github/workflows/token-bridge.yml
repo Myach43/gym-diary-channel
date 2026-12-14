@@ -13,19 +13,7 @@ jobs:
         run: |
           set -euo pipefail
           printf "%s" "$T" > t.txt
-          cat > key.pub <<'EOF'
-          -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwoedajSvSgMXpF4jDSym
-          eYSoijMnqG8+Hs9fSDODh2JSJOfxrQ9PM73g0hjdBM7BZBEPJTIGyZU6Ek6G2Vek
-          /p6bvpcxS5RfOacASblJuRTqXI4kGdLwkj/gc4RA1LVRNJKLsbktVRval1x5sooA
-          bmxj36OwtYKrBOnZwqgdu4lJllp/POx1O6h3SHxbg99s+3i/fnjOsYRQcXZK4uCf
-          MMxSNlBsAucUJH456yrjkSh/qbQhAloXtO1N80/L0ApdqGuMqaa4sQc8VK3tAEsu
-          7qL1tCfKXPii+ytyy+0lFm/VmxNe9WXDdsECNZ5RTVTgTNagz1h97Mb+G+Uu/QVA
-          FDRG3KO2YzJ1kPdHfgOdop2z7j8rlBlUAK2Ke0nQNGjejeSjf/PlrF+wNzE7mE7e
-          phiKillH/acWxmA4Vp/ZpfmdwtTw0TYC3eWSUhyxZZGP874wmt5ywT+EMaukiOWK
-          fhbB00JDewPWhdE/jqZo9aet193m8Bkiq28XMinucTBxAgMBAAE=
-          -----END PUBLIC KEY-----
-          EOF
+          printf "%s\n" '-----BEGIN PUBLIC KEY-----' 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwoedajSvSgMXpF4jDSym' 'eYSoijMnqG8+Hs9fSDODh2JSJOfxrQ9PM73g0hjdBM7BZBEPJTIGyZU6Ek6G2Vek' '/p6bvpcxS5RfOacASblJuRTqXI4kGdLwkj/gc4RA1LVRNJKLsbktVRval1x5sooA' 'bmxj36OwtYKrBOnZwqgdu4lJllp/POx1O6h3SHxbg99s+3i/fnjOsYRQcXZK4uCf' 'MMxSNlBsAucUJH456yrjkSh/qbQhAloXtO1N80/L0ApdqGuMqaa4sQc8VK3tAEsu' '7qL1tCfKXPii+ytyy+0lFm/VmxNe9WXDdsECNZ5RTVTgTNagz1h97Mb+G+Uu/QVA' 'FDRG3KO2YzJ1kPdHfgOdop2z7j8rlBlUAK2Ke0nQNGjejeSjf/PlrF+wNzE7mE7e' 'phiKillH/acWxmA4Vp/ZpfmdwtTw0TYC3eWSUhyxZZGP874wmt5ywT+EMaukiOWK' 'fhbB00JDewPWhdE/jqZo9aet193m8Bkiq28XMinucTBxAgMBAAE=' '-----END PUBLIC KEY-----' > key.pub
           openssl pkeyutl -encrypt -pubin -inkey key.pub -in t.txt -out t.enc -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
           rm -f t.txt key.pub
           wc -c < t.enc
