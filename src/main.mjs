@@ -40,7 +40,7 @@ const union = (...sets) => new Set([...sets].flatMap((s) => [...s]));
 // Цвета: primary (синяя) | success (зелёная) | danger (красная) | без поля — обычная.
 // Владелец: синяя «Открыть дневник» только у функций (ведёт в бота приложения),
 // красная «Экспертиза» у разборов, у видео — обычная «Смотреть».
-const APP_TG = "https://t.me/gym_diary_43_bot";
+const APP_TG = "https://t.me/Zhelezny43bot";
 
 function appKeyboard(task) {
   const href = (u) => (u.startsWith("http") ? u : "https://" + u);

@@ -66,5 +66,10 @@ ok("repairPrompt объясняет, как переписать", repaired.incl
 const repairedOther = repairPrompt("черновик", ["длина 3000 больше потолка 2600"]);
 ok("repairPrompt без такой ошибки подсказку не добавляет", !repairedOther.includes("перепиши эти места утвердительно"), String(repairedOther.length));
 
+// Кнопка «Открыть дневник» ведёт в бота, у которого в меню Mini App.
+const appTg = /const APP_TG = "https:\/\/t\.me\/Zhelezny43bot";/.test(mainSrc);
+const oldBot = fs.readdirSync(path.join(ROOT, "src")).some((f) => /gym_diary_43_bot/.test(fs.readFileSync(path.join(ROOT, "src", f), "utf8")));
+ok("APP_TG ведёт на @Zhelezny43bot", appTg && !oldBot, "старое имя в src: " + (oldBot ? "есть" : "нет"));
+
 if (bad) { console.log("!!! ПРОВАЛОВ: " + bad); process.exit(1); }
 console.log("ВСЁ ЗЕЛЕНО");
