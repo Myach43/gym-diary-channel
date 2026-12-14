@@ -35,7 +35,9 @@
     "bloggers": "2026-12-07",
     "video": "2026-12-07"
   },
-  "failures": {},
+  "failures": {
+    "research:pmid:43095819": 1
+  },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
     "tg:tulupavel_fit:1811",
@@ -59,7 +61,7 @@
   },
   "fail_notified": {
     "bloggers:2026-12-07": "2026-12-11T06:42:33.840Z",
-    "research:pmid:43095819": "2026-12-13T16:03:15.440Z"
+    "research:pmid:43095819": "2026-12-14T06:24:04.399Z"
   },
   "last_alert_at": "2026-12-13T16:20:35.009Z",
   "cooldown_until": "2026-12-13T23:02:59.874Z"
