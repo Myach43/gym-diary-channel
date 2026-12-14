@@ -36,7 +36,7 @@ jobs:
           print("webhook ok:", wh.get("ok"), "| url:", r.get("url"), "| pending:", r.get("pending_update_count"), "| last_err:", r.get("last_error_message"))
           mb=json.load(open("mb.json")); r2=mb.get("result") or {}
           print("menu ok:", mb.get("ok"), "| type:", r2.get("type"), "| text:", r2.get("text"), "| url:", (r2.get("web_app") or {}).get("url"))
-PY
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: enc
