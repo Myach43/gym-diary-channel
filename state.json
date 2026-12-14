@@ -1,1 +1,70 @@
-{"last_tg_id":1687,"last_video_id":{"Theolefirenko":{"id":"WJGWUPwNKVA","published":"2026-12-12T07:48:30+00:00"},"veryomina":{"id":"_PzDtv_V2gU","published":"2026-12-12T10:25:41+00:00"},"IgorVoitenkoWorkout":{"id":"wKTjCQ64JvA","published":"2026-12-11T20:06:22+00:00"}},"yt_channel_ids":{"veryomina":"UC8NnhnWIdis9aetrRNqwoeQ","Tulupavel":"UCeu2lshq_tvjS3NIv7nJ5gg","denischernoguzov":"UCfU9aTT_DtxPJWugE6ExBRA","Sjbody":"UCWY_d_CEgiK_RfWFT_eA5-g","22X22":"UCHyu3Rh3YkbCKAzlLm1k3Lg","Theolefirenko":"UC_74jD1037rdpYZJhW8AJFw","IvanKrasavin":"UCNOo2oB5YJmaVsGzMv4VHxw","MarinaKostrova":"UC0RwDBFmR_ejYaq3BSbWo6A","egor_zazog":"UCVw6-V87tA7qtFBWZyo2MCw","IgorVoitenkoWorkout":"UC7DFMwmTVwwSO2E5vs2GgQw","SemenikhinDenis":"UCvPFKUF4h6NdZqfisK4wD3Q","FitTherapyOfficial":"UClF1MNF1NOBkNIa-Hm9nPVw","tatwole":"UC1bzTMQiLaenmJyDNGbX8Yg"},"queue_index":0,"weeks":{"friday":"2026-12-07","bloggers":"2026-12-07","video":"2026-12-07"},"failures":{},"seen_blogger":["yt:1x7FEefNBzI","tg:tulupavel_fit:1811","tg:denischernoguzov:5042","tg:sjbodyfit:8277","yt:SvN0ydUY2y8","yt:eBuGS7MfZuA","yt:BxNpr1CU4zY","yt:rSnODnpZAf4","yt:AcwH6xdgKxM","yt:-ZSIkN8wWQw"],"last_publish_at":"2026-12-11T16:01:55.697Z","seen_research":["pmid:43095819"],"stats":{"tg":{"rich_ok":3,"html_fallback":0,"no_button":0}},"fail_notified":{"bloggers:2026-12-07":"2026-12-11T06:42:33.840Z","research:pmid:43095819":"2026-12-14T13:42:55.082Z"},"last_alert_at":"2026-12-14T16:20:36.555Z"}
+{
+  "last_tg_id": 1687,
+  "last_video_id": {
+    "Theolefirenko": {
+      "id": "WJGWUPwNKVA",
+      "published": "2026-12-12T07:48:30+00:00"
+    },
+    "veryomina": {
+      "id": "_PzDtv_V2gU",
+      "published": "2026-12-12T10:25:41+00:00"
+    },
+    "IgorVoitenkoWorkout": {
+      "id": "wKTjCQ64JvA",
+      "published": "2026-12-11T20:06:22+00:00"
+    }
+  },
+  "yt_channel_ids": {
+    "veryomina": "UC8NnhnWIdis9aetrRNqwoeQ",
+    "Tulupavel": "UCeu2lshq_tvjS3NIv7nJ5gg",
+    "denischernoguzov": "UCfU9aTT_DtxPJWugE6ExBRA",
+    "Sjbody": "UCWY_d_CEgiK_RfWFT_eA5-g",
+    "22X22": "UCHyu3Rh3YkbCKAzlLm1k3Lg",
+    "Theolefirenko": "UC_74jD1037rdpYZJhW8AJFw",
+    "IvanKrasavin": "UCNOo2oB5YJmaVsGzMv4VHxw",
+    "MarinaKostrova": "UC0RwDBFmR_ejYaq3BSbWo6A",
+    "egor_zazog": "UCVw6-V87tA7qtFBWZyo2MCw",
+    "IgorVoitenkoWorkout": "UC7DFMwmTVwwSO2E5vs2GgQw",
+    "SemenikhinDenis": "UCvPFKUF4h6NdZqfisK4wD3Q",
+    "FitTherapyOfficial": "UClF1MNF1NOBkNIa-Hm9nPVw",
+    "tatwole": "UC1bzTMQiLaenmJyDNGbX8Yg"
+  },
+  "queue_index": 0,
+  "weeks": {
+    "friday": "2026-12-07",
+    "bloggers": "2026-12-07",
+    "video": "2026-12-07"
+  },
+  "failures": {
+    "research:pmid:43040883": 1
+  },
+  "seen_blogger": [
+    "yt:1x7FEefNBzI",
+    "tg:tulupavel_fit:1811",
+    "tg:denischernoguzov:5042",
+    "tg:sjbodyfit:8277",
+    "yt:SvN0ydUY2y8",
+    "yt:eBuGS7MfZuA",
+    "yt:BxNpr1CU4zY",
+    "yt:rSnODnpZAf4",
+    "yt:AcwH6xdgKxM",
+    "yt:-ZSIkN8wWQw"
+  ],
+  "last_publish_at": "2026-12-11T16:01:55.697Z",
+  "seen_research": [
+    "pmid:43095819"
+  ],
+  "stats": {
+    "tg": {
+      "rich_ok": 3,
+      "html_fallback": 0,
+      "no_button": 0
+    }
+  },
+  "fail_notified": {
+    "bloggers:2026-12-07": "2026-12-11T06:42:33.840Z",
+    "research:pmid:43095819": "2026-12-14T13:42:55.082Z",
+    "research:pmid:43040883": "2026-12-14T18:40:50.934Z"
+  },
+  "last_alert_at": "2026-12-14T16:20:36.555Z"
+}
