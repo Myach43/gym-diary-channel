@@ -6,12 +6,12 @@
       "published": "2026-12-14T12:14:06+00:00"
     },
     "veryomina": {
-      "id": "_PzDtv_V2gU",
-      "published": "2026-12-12T10:25:41+00:00"
+      "id": "1aoxafkcvY4",
+      "published": "2026-12-14T15:59:26+00:00"
     },
     "IgorVoitenkoWorkout": {
-      "id": "wKTjCQ64JvA",
-      "published": "2026-12-11T20:06:22+00:00"
+      "id": "0gGPqW5GZI8",
+      "published": "2026-12-14T21:25:55+00:00"
     }
   },
   "yt_channel_ids": {
@@ -35,7 +35,9 @@
     "bloggers": "2026-12-07",
     "video": "2026-12-14"
   },
-  "failures": {},
+  "failures": {
+    "digest:2026-12-14": 1
+  },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
     "tg:tulupavel_fit:1811",
@@ -63,6 +65,7 @@
   "fail_notified": {
     "bloggers:2026-12-07": "2026-12-11T06:42:33.840Z",
     "research:pmid:43095819": "2026-12-14T13:42:55.082Z",
-    "research:pmid:43040883": "2026-12-14T18:40:50.934Z"
+    "research:pmid:43040883": "2026-12-14T18:40:50.934Z",
+    "digest:2026-12-14": "2026-12-15T14:22:35.506Z"
   }
 }
