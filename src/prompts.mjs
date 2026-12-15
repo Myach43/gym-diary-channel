@@ -1,7 +1,5 @@
-// prompts.mjs — промпты и вызов модели Pollinations (legacy endpoint, без ключа).
+// prompts.mjs — промпты и вызов модели через безключевых провайдеров (OVHcloud, запасной Pollinations).
 import { sleep } from "./sources.mjs";
-
-const MODEL_URL = "https://text.pollinations.ai/openai";
 
 export function buildSystem(c, type) {
   const parts = [
@@ -157,42 +155,113 @@ ${draft}
 """${notXY}`;
 }
 
+// Безключевые OpenAI-совместимые провайдеры, сверху главный.
+// OVHcloud anonymous — рабочий (2 запроса/мин на IP). У legacy Pollinations
+// алиас «openai» отвечает HTTP 400, поэтому он только запасной: вдруг починят.
+const PROVIDERS = [
+  {
+    name: "ovh",
+    url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+    model: "Meta-Llama-3_3-70B-Instruct",
+    rateWaitMs: 20000,
+  },
+  {
+    name: "pollinations",
+    url: "https://text.pollinations.ai/openai",
+    model: "openai",
+    rateWaitMs: 45000,
+  },
+];
+// Ответы «алиас/конфиг мёртв»: не ждём, сразу к следующему провайдеру.
+const DEAD_HTTP = new Set([400, 401, 403, 404, 410]);
+const TRY_TIMEOUT_MS = 75000; // один запрос к модели
+const NET_PAUSE_MS = 5000;    // пауза после сетевой ошибки/таймаута/5xx
+const BUDGET_MS = 210000;     // ~3,5 мин на цепочку + до 75 с на последний запрос = ~4 мин
+
+// Короткий текст ошибки без тел с секретами: одна строка, не больше 120 знаков.
+const short = (v) => String(v || "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+// Текст ответа из OpenAI-совместимого JSON. Не JSON (HTML-заглушка) или пусто — null.
+function textOf(txt) {
+  let j;
+  try { j = JSON.parse(txt); } catch { return null; }
+  const c = j && j.choices && j.choices[0];
+  const out = c && ((c.message && c.message.content) || c.text);
+  if (typeof out !== "string") return null;
+  return out.replace(/^```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "").trim();
+}
+
 // Лимит владельца: не больше трёх обращений к модели на пост —
 // генерация, переписывание по стилю, один ремонт по ошибкам гейтов.
 export async function callModel(messages) {
-  const body = JSON.stringify({ model: "openai", messages });
-  let rateUsed = false, netUsed = 0;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const res = await fetch(MODEL_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-        signal: AbortSignal.timeout(75000),
-      });
-      if (res.status === 402 || res.status === 429) {
-        if (rateUsed) throw new Error("Pollinations: лимит исчерпан (402/429)");
-        rateUsed = true;
-        const ra = Math.min(Math.max(Number(res.headers.get("retry-after")) || 60, 5), 75);
-        await sleep(ra * 1000);
-        continue;
-      }
-      if (!res.ok) throw new Error("Pollinations HTTP " + res.status);
-      const txt = await res.text();
-      let out = txt;
+  const started = Date.now();
+  const left = () => BUDGET_MS - (Date.now() - started);
+  const errors = [];
+
+  for (const p of PROVIDERS) {
+    const body = JSON.stringify({ model: p.model, messages });
+    let rateWaited = false; // на 402/429 этот же провайдер повторяем только один раз
+    let attempts = 0;
+    let fail = "";
+
+    while (attempts < 3) {
+      if (left() <= 0) { fail = fail || "время вышло"; break; }
+      attempts++;
+      let res;
       try {
-        const j = JSON.parse(txt);
-        out = (j.choices && j.choices[0] && ((j.choices[0].message && j.choices[0].message.content) || j.choices[0].text)) || txt;
-      } catch { }
-      out = String(out).replace(/^```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "").trim();
-      if (!out) throw new Error("Pollinations: пустой ответ");
-      return out;
-    } catch (err) {
-      if (String(err.message).includes("лимит исчерпан")) throw err;
-      if (netUsed >= 2) throw err;
-      netUsed++;
-      await sleep(60000);
+        res = await fetch(p.url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+          signal: AbortSignal.timeout(TRY_TIMEOUT_MS),
+        });
+      } catch (err) {
+        fail = "сеть: " + short(err && err.message || err);
+        if (left() > NET_PAUSE_MS) await sleep(NET_PAUSE_MS);
+        break; // к следующему провайдеру
+      }
+
+      if (res.status === 402 || res.status === 429) {
+        fail = "HTTP " + res.status;
+        if (rateWaited) break; // повторный лимит — к следующему
+        rateWaited = true;
+        const hdr = Number(res.headers.get("retry-after"));
+        const hdrMs = Number.isFinite(hdr) && hdr > 0 ? hdr * 1000 : 0;
+        // Просят подождать дольше максимума (75 с) — ждать бессмысленно: сразу дальше.
+        if (hdrMs > 75000) break;
+        const ra = Math.min(hdrMs || p.rateWaitMs, 75000);
+        const wait = Math.min(ra, Math.max(0, left()));
+        if (wait > 0) await sleep(wait);
+        continue; // повторить этого же провайдера
+      }
+
+      if (DEAD_HTTP.has(res.status)) {
+        fail = "HTTP " + res.status;
+        break; // без пауз — к следующему провайдеру
+      }
+
+      if (!res.ok) {
+        const t = short(await res.text().catch(() => ""));
+        fail = "HTTP " + res.status + (t ? " " + t : "");
+        if (left() > NET_PAUSE_MS) await sleep(NET_PAUSE_MS);
+        break;
+      }
+
+      let txt = "";
+      try { txt = await res.text(); } catch (err) {
+        fail = "чтение ответа: " + short(err && err.message || err);
+        if (left() > NET_PAUSE_MS) await sleep(NET_PAUSE_MS);
+        break;
+      }
+      const out = textOf(txt);
+      if (out) return out;
+      fail = "не JSON или пустой ответ";
+      if (left() > NET_PAUSE_MS) await sleep(NET_PAUSE_MS);
+      break;
     }
+
+    errors.push(p.name + " " + (fail || "не удалось"));
   }
-  throw new Error("Pollinations: не удалось получить ответ");
+
+  throw new Error("модель недоступна: " + errors.join("; "));
 }
