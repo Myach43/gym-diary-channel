@@ -1,0 +1,73 @@
+name: tmp-diag
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: who
+        env:
+          T: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          curl -s --max-time 20 "https://api.telegram.org/bot$T/getMe" | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d.get("result") or {}; print("bot:", r.get("username"), "| ok:", d.get("ok"))'
+      - name: auth-probe
+        env:
+          T: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+import hashlib, hmac, json, time, urllib.parse, urllib.request, os
+tok = os.environ["T"].encode()
+params = {
+    "auth_date": str(int(time.time())),
+    "query_id": "AAHdiagTEST",
+    "user": json.dumps({"id": 123456789, "first_name": "Diag", "username": "diag_probe"}, separators=(",", ":")),
+}
+dcs = "\n".join(k + "=" + params[k] for k in sorted(params))
+secret = hmac.new(b"WebAppData", tok, hashlib.sha256).digest()
+h = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
+init = urllib.parse.urlencode(params) + "&hash=" + h
+req = urllib.request.Request("https://zhelezny-api.zhelezny-dnevnik.workers.dev/api/me", headers={"X-Init-Data": init})
+try:
+    r = urllib.request.urlopen(req, timeout=25)
+    print("synthetic initData status:", r.status, "body:", r.read().decode()[:300])
+except Exception as e:
+    print("synthetic initData error:", type(e).__name__, str(e)[:200], "body:", (getattr(e, "read", lambda: b"")().decode()[:300] if hasattr(e, "read") else ""))
+PY
+      - name: llm-probe
+        run: |
+          node --input-type=module <<'JS'
+import fs from "fs";
+const read = (f) => fs.readFileSync("content/" + f, "utf8");
+const c = { style: read("style.md"), rules: read("rules.md"), people: read("people.md"), features: read("features.md") };
+const sys = [
+  "Ты пишешь посты для Telegram-канала «Железный дневник». Ниже — стиль, правила и разрешённые имена. Соблюдай их безусловно.",
+  "=== STYLE ===\n" + c.style,
+  "=== RULES ===\n" + c.rules,
+  "=== PEOPLE ===\n" + c.people,
+  "=== FEATURES ===\n" + c.features,
+].join("\n\n");
+const tiny = "Скажи ровно одно слово: привет";
+const cases = [
+  ["A_tiny", [{ role: "user", content: tiny }]],
+  ["B_sys_short", [{ role: "system", content: sys }, { role: "user", content: tiny }]],
+  ["C_sys_long", [{ role: "system", content: sys }, { role: "user", content: "Напиши короткий совет «как вести дневник тренировок» для канала. Опирайся ТОЛЬКО на возможности приложения из документации FEATURES. Одна конкретная мысль, без выдуманных функций. Первая строка — жирный лид (**…**): одна короткая фраза до 90 знаков, без имени автора. Детали — ниже. Эмодзи — по желанию, не больше 2, только в самом начале поста. Жирным — лид и до 2 фрагментов с цифрами/главным выводом внутри (всего не больше 3). Ссылку НЕ пиши. 400–1100 знаков." }]],
+  ["D_usershort", [{ role: "user", content: "Ты пишешь посты для Telegram-канала. " + c.style.slice(0, 1500) + "\n" + tiny }]],
+  ["E_sys_norules", [{ role: "system", content: "Ты пишешь посты. Стиль:\n" + c.style.slice(0, 1500) }, { role: "user", content: tiny }]],
+];
+for (const [name, messages] of cases) {
+  const body = JSON.stringify({ model: "openai", messages });
+  const t0 = Date.now();
+  try {
+    const res = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+      signal: AbortSignal.timeout(80000),
+    });
+    const txt = await res.text();
+    console.log(name, "chars", body.length, "status", res.status, "ms", Date.now() - t0, "body", txt.slice(0, 400).replace(/\n/g, " "));
+  } catch (e) {
+    console.log(name, "chars", body.length, "ERR", String(e && e.message || e).slice(0, 200), "ms", Date.now() - t0);
+  }
+}
+JS
