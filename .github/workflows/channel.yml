@@ -53,6 +53,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           TOPIC: ${{ github.event.inputs.topic || '' }}
           # Ручной запуск по умолчанию тестовый (галочка «Тест» включена).

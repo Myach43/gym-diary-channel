@@ -155,10 +155,17 @@ ${draft}
 """${notXY}`;
 }
 
-// Безключевые OpenAI-совместимые провайдеры, сверху главный.
-// OVHcloud anonymous — рабочий (2 запроса/мин на IP). У legacy Pollinations
-// алиас «openai» отвечает HTTP 400, поэтому он только запасной: вдруг починят.
+// Провайдеры модели, сверху главный.
+// 1) Cloudflare Workers AI — основной, нужен токен CF_AI_TOKEN из env (без него пропускаем).
+// 2) OVHcloud anonymous — запасной без ключа (2 запроса/мин на IP).
+// 3) Pollinations legacy — последний запасной: алиас «openai» отвечает HTTP 400, вдруг починят.
 const PROVIDERS = [
+  {
+    name: "cloudflare",
+    url: "https://api.cloudflare.com/client/v4/accounts/c6bae39013c518e6b6ad39471681b2c5/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    model: "", // тело без model: модель задана в URL
+    rateWaitMs: 10000,
+  },
   {
     name: "ovh",
     url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
@@ -181,11 +188,13 @@ const BUDGET_MS = 210000;     // ~3,5 мин на цепочку + до 75 с н
 // Короткий текст ошибки без тел с секретами: одна строка, не больше 120 знаков.
 const short = (v) => String(v || "").replace(/\s+/g, " ").trim().slice(0, 120);
 
-// Текст ответа из OpenAI-совместимого JSON. Не JSON (HTML-заглушка) или пусто — null.
+// Текст ответа из JSON: обычный OpenAI ({choices:[...]}) или Cloudflare ({result:{choices:[...]}}).
+// Не JSON (HTML-заглушка) или пусто — null.
 function textOf(txt) {
   let j;
   try { j = JSON.parse(txt); } catch { return null; }
-  const c = j && j.choices && j.choices[0];
+  const list = (j && j.choices) || (j && j.result && j.result.choices);
+  const c = list && list[0];
   const out = c && ((c.message && c.message.content) || c.text);
   if (typeof out !== "string") return null;
   return out.replace(/^```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "").trim();
@@ -197,9 +206,14 @@ export async function callModel(messages) {
   const started = Date.now();
   const left = () => BUDGET_MS - (Date.now() - started);
   const errors = [];
+  const cfToken = process.env.CF_AI_TOKEN || "";
 
   for (const p of PROVIDERS) {
-    const body = JSON.stringify({ model: p.model, messages });
+    // Без токена Cloudflare пропускаем сразу, без запроса (иначе гарантированный 401).
+    if (p.name === "cloudflare" && !cfToken) continue;
+    const body = JSON.stringify(p.model ? { model: p.model, messages } : { messages });
+    const headers = { "Content-Type": "application/json" };
+    if (p.name === "cloudflare") headers.Authorization = "Bearer " + cfToken;
     let rateWaited = false; // на 402/429 этот же провайдер повторяем только один раз
     let attempts = 0;
     let fail = "";
@@ -211,7 +225,7 @@ export async function callModel(messages) {
       try {
         res = await fetch(p.url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body,
           signal: AbortSignal.timeout(TRY_TIMEOUT_MS),
         });
