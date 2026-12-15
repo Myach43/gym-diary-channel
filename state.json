@@ -2,8 +2,8 @@
   "last_tg_id": 1687,
   "last_video_id": {
     "Theolefirenko": {
-      "id": "WJGWUPwNKVA",
-      "published": "2026-12-12T07:48:30+00:00"
+      "id": "rsD9hnIUcp8",
+      "published": "2026-12-14T12:14:06+00:00"
     },
     "veryomina": {
       "id": "_PzDtv_V2gU",
@@ -33,7 +33,7 @@
   "weeks": {
     "friday": "2026-12-07",
     "bloggers": "2026-12-07",
-    "video": "2026-12-07"
+    "video": "2026-12-14"
   },
   "failures": {},
   "seen_blogger": [
@@ -48,14 +48,14 @@
     "yt:AcwH6xdgKxM",
     "yt:-ZSIkN8wWQw"
   ],
-  "last_publish_at": "2026-12-11T16:01:55.697Z",
+  "last_publish_at": "2026-12-15T14:02:03.165Z",
   "seen_research": [
     "pmid:43095819",
     "pmid:43040883"
   ],
   "stats": {
     "tg": {
-      "rich_ok": 3,
+      "rich_ok": 4,
       "html_fallback": 0,
       "no_button": 0
     }
@@ -64,6 +64,5 @@
     "bloggers:2026-12-07": "2026-12-11T06:42:33.840Z",
     "research:pmid:43095819": "2026-12-14T13:42:55.082Z",
     "research:pmid:43040883": "2026-12-14T18:40:50.934Z"
-  },
-  "last_alert_at": "2026-12-14T16:20:36.555Z"
+  }
 }
