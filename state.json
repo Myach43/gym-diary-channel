@@ -29,11 +29,12 @@
     "FitTherapyOfficial": "UClF1MNF1NOBkNIa-Hm9nPVw",
     "tatwole": "UC1bzTMQiLaenmJyDNGbX8Yg"
   },
-  "queue_index": 0,
+  "queue_index": 1,
   "weeks": {
     "friday": "2026-12-07",
     "bloggers": "2026-12-07",
-    "video": "2026-12-14"
+    "video": "2026-12-14",
+    "feature": "2026-12-14"
   },
   "failures": {},
   "seen_blogger": [
@@ -48,14 +49,14 @@
     "yt:AcwH6xdgKxM",
     "yt:-ZSIkN8wWQw"
   ],
-  "last_publish_at": "2026-12-15T14:02:03.165Z",
+  "last_publish_at": "2026-12-16T16:02:06.253Z",
   "seen_research": [
     "pmid:43095819",
     "pmid:43040883"
   ],
   "stats": {
     "tg": {
-      "rich_ok": 4,
+      "rich_ok": 5,
       "html_fallback": 0,
       "no_button": 0
     }
