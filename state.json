@@ -31,7 +31,7 @@
   },
   "queue_index": 1,
   "weeks": {
-    "friday": "2026-12-07",
+    "friday": "2026-12-14",
     "bloggers": "2026-12-14",
     "video": "2026-12-14",
     "feature": "2026-12-14"
@@ -54,14 +54,14 @@
     "yt:v-egAh40zD8",
     "yt:98I-gt8DldA"
   ],
-  "last_publish_at": "2026-12-17T16:03:06.181Z",
+  "last_publish_at": "2026-12-18T16:02:07.398Z",
   "seen_research": [
     "pmid:43095819",
     "pmid:43040883"
   ],
   "stats": {
     "tg": {
-      "rich_ok": 6,
+      "rich_ok": 7,
       "html_fallback": 0,
       "no_button": 0
     }
