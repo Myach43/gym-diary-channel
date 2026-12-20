@@ -36,9 +36,7 @@
     "video": "2026-12-14",
     "feature": "2026-12-14"
   },
-  "failures": {
-    "research:pmid:43175060": 1
-  },
+  "failures": {},
   "seen_blogger": [
     "yt:1x7FEefNBzI",
     "tg:tulupavel_fit:1811",
@@ -59,7 +57,8 @@
   "last_publish_at": "2026-12-18T16:02:07.398Z",
   "seen_research": [
     "pmid:43095819",
-    "pmid:43040883"
+    "pmid:43040883",
+    "pmid:43175060"
   ],
   "stats": {
     "tg": {
@@ -75,5 +74,6 @@
     "digest:2026-12-14": "2026-12-15T14:22:35.506Z",
     "research:pmid:43175060": "2026-12-20T16:03:04.915Z"
   },
-  "cooldown_until": "2026-12-15T21:22:34.980Z"
+  "cooldown_until": "2026-12-15T21:22:34.980Z",
+  "last_alert_at": "2026-12-20T16:20:38.986Z"
 }
