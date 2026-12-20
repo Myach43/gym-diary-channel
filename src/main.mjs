@@ -154,16 +154,18 @@ async function main() {
     return;
   }
 
-  // --- Пульс: если публикаций нет двое суток — сказать владельцу (не чаще раза в сутки) ---
+  // --- Пульс: если публикаций нет дольше трёх с половиной суток — сказать владельцу (не чаще раза в сутки) ---
+  // Нормальный разрыв — с пятницы 19:00 до понедельника 19:00 (3 суток), поэтому порог в 2 суток
+  // ложно срабатывал в воскресенье вечером и выглядел как «бот сдох».
   const DAY = 86400000;
   if (!state.last_publish_at) { state.last_publish_at = new Date().toISOString(); dirty = true; }
   const sincePub = Date.now() - Date.parse(state.last_publish_at);
   const sinceAlert = state.last_alert_at ? Date.now() - Date.parse(state.last_alert_at) : Infinity;
-  if (sincePub > 2 * DAY && sinceAlert > DAY) {
+  if (sincePub > 3.5 * DAY && sinceAlert > DAY) {
     state.last_alert_at = new Date().toISOString(); dirty = true;
     const days = Math.floor(sincePub / DAY);
     log("пульс: публикаций нет " + days + " дн.");
-    await notify("Пульс канала: публикаций нет уже " + days + " дн. Последняя — " + String(state.last_publish_at).slice(0, 16).replace("T", " ") + " UTC. Стоит заглянуть в Actions.");
+    await notify("Пульс канала: публикаций нет уже " + days + " дн. Последняя — " + String(state.last_publish_at).slice(0, 16).replace("T", " ") + " UTC. Похоже, слоты не выходят — стоит заглянуть в Actions.");
     save();
   }
 
