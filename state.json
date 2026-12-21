@@ -37,8 +37,7 @@
     "feature": "2026-12-14"
   },
   "failures": {
-    "research:pmid:43174889": 1,
-    "research:pmid:43151955": 1
+    "research:pmid:43174889": 1
   },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
@@ -64,7 +63,8 @@
     "pmid:43175060",
     "pmid:43174991",
     "pmid:43096777",
-    "pmid:43189448"
+    "pmid:43189448",
+    "pmid:43151955"
   ],
   "stats": {
     "tg": {
