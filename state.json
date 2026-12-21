@@ -42,7 +42,8 @@
     "sunday": "2026-12-21"
   },
   "failures": {
-    "research:pmid:43165009": 1
+    "research:pmid:43165009": 1,
+    "digest:2026-12-21": 1
   },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
@@ -100,7 +101,9 @@
     "research:pmid:43139663": "2026-12-21T08:04:23.817Z",
     "research:pmid:43190804": "2026-12-21T08:42:47.767Z",
     "research:pmid:43172299": "2026-12-21T09:23:12.546Z",
-    "research:pmid:43165009": "2026-12-21T10:05:17.512Z"
+    "research:pmid:43165009": "2026-12-21T10:05:17.512Z",
+    "digest:2026-12-21": "2026-12-21T16:04:08.607Z"
   },
-  "cooldown_until": "2026-12-15T21:22:34.980Z"
+  "cooldown_until": "2026-12-15T21:22:34.980Z",
+  "last_gate_notify_at": "2026-12-21T16:04:08.607Z"
 }
