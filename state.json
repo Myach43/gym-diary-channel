@@ -12,6 +12,10 @@
     "IgorVoitenkoWorkout": {
       "id": "OmjoLMLPf6o",
       "published": "2026-12-17T19:13:46+00:00"
+    },
+    "zh": {
+      "id": "1714",
+      "published": "2026-12-20T14:15:07+00:00"
     }
   },
   "yt_channel_ids": {
@@ -33,7 +37,7 @@
   "weeks": {
     "friday": "2026-12-14",
     "bloggers": "2026-12-14",
-    "video": "2026-12-14",
+    "video": "2026-12-21",
     "feature": "2026-12-14",
     "sunday": "2026-12-21"
   },
@@ -57,7 +61,7 @@
     "yt:v-egAh40zD8",
     "yt:98I-gt8DldA"
   ],
-  "last_publish_at": "2026-12-21T10:18:34.441Z",
+  "last_publish_at": "2026-12-21T10:21:38.646Z",
   "seen_research": [
     "pmid:43095819",
     "pmid:43040883",
@@ -76,7 +80,7 @@
   ],
   "stats": {
     "tg": {
-      "rich_ok": 8,
+      "rich_ok": 9,
       "html_fallback": 0,
       "no_button": 0
     }
