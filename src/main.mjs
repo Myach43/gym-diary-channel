@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runGates, fitLength } from "./format.mjs";
+import { runGates, fitLength, wordNumbers } from "./format.mjs";
 import { assemble } from "./render.mjs";
 import { sleep, getExpertises, getTgPost, getNewVideos, gatherNews, getBloggerNews, getResearch, getResearchAnalog, stripLinks } from "./sources.mjs";
 import { buildSystem, taskPrompt, rewritePrompt, repairPrompt, callModel } from "./prompts.mjs";
@@ -25,7 +25,7 @@ function guardChat(chatId) {
 }
 
 function numsOf(s) {
-  const out = new Set();
+  const out = new Set(wordNumbers(s));
   for (const n of String(s).match(/\d+(?:[.,]\d+)?/g) || []) {
     const k = n.replace(",", ".");
     out.add(k);
@@ -456,29 +456,34 @@ async function main() {
     const n = (state.failures[task.key] || 0) + 1;
     state.failures[task.key] = n; dirty = true;
     log("гейты не пройдены: " + errors.join(" | "));
-    // Черновик и причину присылаем владельцу при каждом провале, но не чаще
-    // раза в 2 часа на одну задачу: иначе при проходе раз в 20 минут будет спам.
-    state.fail_notified = state.fail_notified || {};
-    const notifiedAt = Date.parse(state.fail_notified[task.key] || 0);
-    if (!(notifiedAt && Date.now() - notifiedAt < 2 * 3600 * 1000)) {
-      state.fail_notified[task.key] = new Date().toISOString(); dirty = true;
-      await notify("Черновик не прошёл гейты (" + task.key + "):\n\n" + draft + "\n\nОшибки:\n" + errors.join("\n"));
-    }
-    // Та же статья дважды не прошла гейты — дальше просить её у модели бессмысленно:
-    // помечаем использованной и берём другую в следующем проходе. Слот не закрываем.
-    if (shouldSkipTask(task, n)) {
-      const keys = skipTask(state, task);
-      dirty = true;
-      await notify("Статья не проходит гейты 2 раза (" + task.key + "). Пометил её как использованную и возьму другую в следующем проходе. Слот не закрыт. Ключи: " + keys.join(", "));
-      save();
-      return;
-    }
-    // После четырёх неудач — пауза, но слот НЕ закрываем: пост всё ещё нужен.
-    if (n >= 4) {
+    const willSkip = shouldSkipTask(task, n);
+    if (willSkip) { skipTask(state, task); dirty = true; }
+    const pause = !willSkip && n >= 4;
+    if (pause) {
       delete state.failures[task.key];
       state.cooldown_until = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
       dirty = true;
-      await notify("4 неудачи подряд (" + task.key + "). Пауза 6 часов, слот не закрываю — попробую снова.");
+    }
+    // Владельцу пишем коротко и не чаще раза в 6 часов: полный черновик на
+    // каждый провал и отдельное сообщение о пропуске статьи давали спам.
+    // Подробности остаются в логе запуска Actions.
+    state.fail_notified = state.fail_notified || {};
+    const lastNotify = Math.max(
+      Date.parse(state.last_gate_notify_at || 0) || 0,
+      Date.parse(state.fail_notified[task.key] || 0) || 0
+    );
+    if (pause || !(lastNotify && Date.now() - lastNotify < 6 * 3600 * 1000)) {
+      const nowIso = new Date().toISOString();
+      state.last_gate_notify_at = nowIso;
+      state.fail_notified[task.key] = nowIso;
+      dirty = true;
+      const why = errors.join("; ");
+      if (willSkip)
+        await notify("Пост не прошёл гейты 2 раза (" + task.key + "): " + why + ". Пометил статью использованной и в следующий проход возьму другую. Слот не закрыт.");
+      else if (pause)
+        await notify("Пост 4 раза не прошёл гейты (" + task.key + "): " + why + ". Пауза 6 часов, слот не закрываю — попробую снова.");
+      else
+        await notify("Пост не прошёл гейты (" + task.key + "): " + why + ". Попробую ещё раз в следующем проходе.");
     }
     save();
     return;

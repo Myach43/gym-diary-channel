@@ -55,6 +55,61 @@ export function nearSourceSci(v, set) {
   return false;
 }
 
+// Числа прописью из англоязычных абстрактов («Fifty-one women» -> 51):
+// иначе модель переводит их в цифры, а гейт чисел считает число выдуманным.
+const WORD_ONES = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const WORD_TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+export function wordNumbers(text) {
+  const out = new Set();
+  const tokens = String(text || "").toLowerCase().replace(/[\u2010-\u2015-]/g, " ").match(/[a-z]+/g) || [];
+  let total = 0, current = 0, active = false;
+  const flush = () => {
+    const n = total + current;
+    if (active && n > 0) out.add(String(n));
+    total = 0; current = 0; active = false;
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const w = tokens[i];
+    if (has(WORD_ONES, w)) { current += WORD_ONES[w]; active = true; }
+    else if (has(WORD_TENS, w)) { current += WORD_TENS[w]; active = true; }
+    else if (w === "hundred") { current = Math.max(1, current) * 100; active = true; }
+    else if (w === "thousand") { total += Math.max(1, current) * 1000; current = 0; active = true; }
+    else if (w === "and" && active && i + 1 < tokens.length &&
+      (has(WORD_ONES, tokens[i + 1]) || has(WORD_TENS, tokens[i + 1]))) continue;
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+// Размер выборки: русский текст поста и английский абстракт статьи.
+const RU_PEOPLE = String.raw`(?:участн\p{L}*|человек\p{L}*|люд\p{L}*|пациент\p{L}*|добровольц\p{L}*|испытуем\p{L}*|мужчин\p{L}*|женщин\p{L}*|девуш\p{L}*|юнош\p{L}*|спортсмен\p{L}*|взросл\p{L}*)`;
+const SAMPLE_RU_RE = new RegExp(
+  `${RU_PEOPLE}[^.\\n]{0,60}?\\d|\\d[^.\\n]{0,60}?${RU_PEOPLE}|(?:^|[^\\p{L}])n\\s*=\\s*\\d+|выборк\\p{L}*[^.\\n]{0,30}?\\d`,
+  "iu"
+);
+const EN_NUM_WORD = "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand";
+const EN_NUMBER = String.raw`(?:\d+(?:[.,]\d+)?|(?:${EN_NUM_WORD})(?:[\s-]+(?:and[\s-]+)?(?:${EN_NUM_WORD}))*)`;
+const EN_PEOPLE = String.raw`(?:participants?|patients?|subjects?|volunteers?|women|men|adults?|children|adolescents?|individuals|runners?|athletes?|people|persons?)`;
+const SAMPLE_EN_RE = new RegExp(
+  String.raw`\b${EN_NUMBER}\b[^.]{0,55}?\b${EN_PEOPLE}\b|\b${EN_PEOPLE}\b[^.]{0,55}?\b${EN_NUMBER}\b|\bn\s*=\s*\d+`,
+  "i"
+);
+
+export function hasSampleSizeRu(text) {
+  return SAMPLE_RU_RE.test(String(text || ""));
+}
+
+export function hasSampleSizeEn(text) {
+  return SAMPLE_EN_RE.test(String(text || ""));
+}
+
 // Простая разметка модели -> Telegram HTML. Порядок по ТЗ: экранировать всё, потом вернуть разметку.
 export function convert(raw) {
   const errors = [];
@@ -252,8 +307,7 @@ export function runGates(raw, finalHtml, task, people) {
   // поэтому маркеры от модели здесь не требуются. Проверяем размер выборки —
   // иначе пост «учёные выяснили» ни о ком.
   if (task.type === "research") {
-    const sample = /(?:участник|человек|людей|пациент|добровольц|испытуем|мужчин|женщин)[^.\n]{0,50}?\d|\d[^.\n]{0,50}?(?:участник|человек|людей|пациент|добровольц|испытуем)/i;
-    if (!sample.test(raw)) errors.push("нет размера выборки (сколько человек участвовало)");
+    if (!hasSampleSizeRu(raw)) errors.push("нет размера выборки (сколько человек участвовало)");
   }
 
   for (const w of ["революц", "уникальн", "инновацион"]) if (low.includes(w)) errors.push("запрещённое слово: " + w);

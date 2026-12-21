@@ -139,20 +139,27 @@ ${draft}
 // Третий и последний вызов: починить черновик по списку ошибок гейтов.
 export function repairPrompt(draft, errors) {
   // Модели мало знать «конструкция не та» — ей нужно сказать, как переписать.
-  const notXY = errors.some((e) => /не\s*X\s*,\s*а\s*Y/i.test(String(e)))
+  const list = (errors || []).map(String);
+  const notXY = list.some((e) => /не\s*X\s*,\s*а\s*Y/i.test(e))
     ? `\n\nЕсли ошибка про конструкцию «не X, а Y»: перепиши эти места утвердительно. Не используй обороты «не ..., а ...», «не только ..., а ...», «это не ..., а ...». Назови факт сразу, сравнение — отдельным предложением.`
+    : "";
+  const lengthHint = list.some((e) => /^длина\s+\d+,\s*нужно\s+\d+/i.test(e))
+    ? `\n\nЕсли ошибка про длину: текст короче нужного. Добавь детали, которые прямо есть в абстракте: что проверяли, на ком, сколько длилось, какие результаты и ограничения. Новых фактов и чисел не придумывай.`
+    : "";
+  const sampleHint = list.some((e) => /размера выборки/.test(e))
+    ? `\n\nЕсли ошибка про размер выборки: прямо назови, сколько человек участвовало (число из абстракта).`
     : "";
   return `Черновик ниже не прошёл проверку. Исправь ТОЛЬКО перечисленные ошибки,
 остальной текст и все факты сохрани. Новых фактов не добавляй.
 Верни только готовый текст поста, без пояснений.
 
 Ошибки:
-${errors.map((e) => "- " + e).join("\n")}
+${list.map((e) => "- " + e).join("\n")}
 
 Черновик:
 """
 ${draft}
-"""${notXY}`;
+"""${notXY}${lengthHint}${sampleHint}`;
 }
 
 // Провайдеры модели, сверху главный.
@@ -181,6 +188,7 @@ const PROVIDERS = [
 ];
 // Ответы «алиас/конфиг мёртв»: не ждём, сразу к следующему провайдеру.
 const DEAD_HTTP = new Set([400, 401, 403, 404, 410]);
+export const MAX_TOKENS = 2048; // Cloudflare по умолчанию режет ответ на 256 токенах — не хватает даже на 1200 знаков
 const TRY_TIMEOUT_MS = 75000; // один запрос к модели
 const NET_PAUSE_MS = 5000;    // пауза после сетевой ошибки/таймаута/5xx
 const BUDGET_MS = 210000;     // ~3,5 мин на цепочку + до 75 с на последний запрос = ~4 мин
@@ -211,7 +219,9 @@ export async function callModel(messages) {
   for (const p of PROVIDERS) {
     // Без токена Cloudflare пропускаем сразу, без запроса (иначе гарантированный 401).
     if (p.name === "cloudflare" && !cfToken) continue;
-    const body = JSON.stringify(p.model ? { model: p.model, messages } : { messages });
+    const payload = { messages, max_tokens: MAX_TOKENS };
+    if (p.model) payload.model = p.model;
+    const body = JSON.stringify(payload);
     const headers = { "Content-Type": "application/json" };
     if (p.name === "cloudflare") headers.Authorization = "Bearer " + cfToken;
     let rateWaited = false; // на 402/429 этот же провайдер повторяем только один раз

@@ -1,4 +1,6 @@
 // sources.mjs — источники без ключей. Только разрешённые домены.
+import { hasSampleSizeEn } from "./format.mjs";
+
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WEEK_MS = 7 * 24 * 3600 * 1000;
@@ -407,6 +409,9 @@ export async function getResearch(state, queries, opts = {}) {
         const p = paperOf(r);
         if (!p || seen.has(p.key)) continue;
         if (p.abstract.length < 400) continue; // без абстракта писать не о чем
+        // Гейт рубрики требует размер выборки. Если в абстракте его нет
+        // (обзор без числа участников), модель вынуждена выдумывать — пропускаем.
+        if (!hasSampleSizeEn(p.title + " " + p.abstract)) continue;
         const low = (p.title + " " + p.abstract).toLowerCase();
         const must = item.must || [];
         if (must.length && !must.some((w) => low.includes(String(w).toLowerCase()))) continue;
