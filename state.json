@@ -39,7 +39,7 @@
     "bloggers": "2026-12-21",
     "video": "2026-12-21",
     "feature": "2026-12-21",
-    "sunday": "2026-12-21"
+    "sunday": "2026-12-28"
   },
   "failures": {
     "research:pmid:43165009": 1
@@ -66,7 +66,7 @@
     "yt:LaQE3TU33H8",
     "yt:iVjfhMkCwaM"
   ],
-  "last_publish_at": "2026-12-25T16:02:09.081Z",
+  "last_publish_at": "2026-12-28T06:22:55.908Z",
   "seen_research": [
     "pmid:43095819",
     "pmid:43040883",
@@ -81,11 +81,12 @@
     "pmid:43139663",
     "pmid:43190804",
     "pmid:43172299",
-    "pmid:43134158"
+    "pmid:43134158",
+    "pmid:43227232"
   ],
   "stats": {
     "tg": {
-      "rich_ok": 12,
+      "rich_ok": 13,
       "html_fallback": 0,
       "no_button": 0
     }
