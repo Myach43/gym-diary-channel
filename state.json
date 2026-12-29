@@ -6,8 +6,8 @@
       "published": "2026-12-26T17:05:14+00:00"
     },
     "veryomina": {
-      "id": "TsSYpbKMdIY",
-      "published": "2026-12-28T15:15:36+00:00"
+      "id": "12Bkw4P6__Y",
+      "published": "2026-12-29T07:20:15+00:00"
     },
     "IgorVoitenkoWorkout": {
       "id": "BRnIiX5HdlA",
@@ -42,7 +42,8 @@
     "sunday": "2026-12-28"
   },
   "failures": {
-    "research:pmid:43165009": 1
+    "research:pmid:43165009": 1,
+    "digest:2026-12-28": 1
   },
   "seen_blogger": [
     "yt:1x7FEefNBzI",
@@ -108,8 +109,8 @@
     "research:pmid:43172299": "2026-12-21T09:23:12.546Z",
     "research:pmid:43165009": "2026-12-21T10:05:17.512Z",
     "digest:2026-12-21": "2026-12-22T14:42:50.321Z",
-    "digest:2026-12-28": "2026-12-29T07:28:37.506Z"
+    "digest:2026-12-28": "2026-12-29T13:42:49.878Z"
   },
   "cooldown_until": "2026-12-29T13:28:37.506Z",
-  "last_gate_notify_at": "2026-12-29T07:28:37.506Z"
+  "last_gate_notify_at": "2026-12-29T13:42:49.878Z"
 }
